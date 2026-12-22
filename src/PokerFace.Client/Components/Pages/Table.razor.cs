@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
 using PokerFace.Shared;
 
@@ -21,6 +22,9 @@ public partial class Table
     private bool isModerator => me?.IsModerator == true;
     private bool isObserver => me?.IsObserver != false;
     private string? myVote;
+    private string topic = "";
+    private bool soundEnabled = true;
+    private bool motionEnabled = true;
     private bool isProcessingAction;
     private bool isVoting;
     private bool isCountingDown;
@@ -129,6 +133,7 @@ public partial class Table
         me = null;
         needsToJoin = true;
         showRenameModal = false;
+        CloseEmojiMenu();
         errorMessage = "Connection lost. Join again to continue.";
         StateHasChanged();
     });
@@ -207,6 +212,7 @@ public partial class Table
             (session?.Id == round.Id && (!session.IsActive || round.IsActive))) return;
 
         StopBeepLoop();
+        CloseEmojiMenu();
         isCountingDown = true;
         countdownLabel = label;
         var token = lifetime.Token;
@@ -225,12 +231,13 @@ public partial class Table
         if (table != originalTable || token.IsCancellationRequested) return;
         session = round;
         table.CurrentSession = round;
+        topic = "";
         myVote = null;
         foreach (var p in table.Participants) p.HasVoted = false;
         if (!round.IsActive && !table.PreviousSessions.Exists(s => s.Id == round.Id))
         {
             table.PreviousSessions.Insert(0, round);
-            if (round.Votes.Count > 1 && round.Votes.All(v => v.Value == round.Votes[0].Value))
+            if (IsUnanimous(round))
                 await PlayEffect("playTrumpet");
         }
         StateHasChanged();
@@ -240,12 +247,12 @@ public partial class Table
     {
         // A slow browser must not queue cosmetic effects ahead of votes.
         if (currentThrow.IsCompleted && !isCountingDown && !isLoading)
-            currentThrow = PlayEffect("throwEmoji", emojiLayer, senderId, targetId, emoji);
+            currentThrow = PlayEffect("throwEmoji", emojiLayer, senderId, targetId, emoji, soundEnabled);
     });
 
     private async Task PlayEffect(string effect, params object[] args)
     {
-        if (lifetime.IsCancellationRequested || table == null) return;
+        if (lifetime.IsCancellationRequested || table == null || (!soundEnabled && effect != "throwEmoji")) return;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -256,6 +263,12 @@ public partial class Table
         {
             Logger.LogDebug(ex, "Skipped unavailable browser effect {Effect}", effect);
         }
+    }
+
+    private void CloseEmojiMenu() => emojiMenuTargetId = null;
+    private void HandleGameKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") CloseEmojiMenu();
     }
 
     private void ToggleEmojiMenu(Guid targetId)
@@ -295,7 +308,7 @@ public partial class Table
         finally { isProcessingAction = false; }
     }
 
-    private Task StartSession() => ChangeSession(() => PokerService.StartSession(TableId, ""));
+    private Task StartSession() => ChangeSession(() => PokerService.StartSession(TableId, topic.Trim()));
     private Task EndSession() => ChangeSession(() => PokerService.EndSession(TableId));
 
     private async Task CastVote(string value)
@@ -334,25 +347,28 @@ public partial class Table
     private IEnumerable<KeyValuePair<string, int>> GetVoteDistribution() =>
         session!.Votes.CountBy(v => v.Value ?? "?").OrderBy(x => Array.IndexOf(VoteValues.UpdateAll, x.Key));
 
+    private static bool IsUnanimous(SessionDto round) =>
+        round.Votes.Count > 1 && int.TryParse(round.Votes[0].Value, out _) &&
+        round.Votes.All(v => v.Value == round.Votes[0].Value);
+
+    private static string? VoteRange(SessionDto round)
+    {
+        var values = round.Votes.Select(v => int.TryParse(v.Value, out var n) ? n : (int?)null).ToList();
+        var min = values.Min();
+        var max = values.Max();
+        return min < max ? $"{min}–{max}" : null;
+    }
+
+    private static string CardValue(string value) => value == VoteValues.Coffee ? "☕" : value;
+    private static string Initial(ParticipantDto player) =>
+        System.Globalization.StringInfo.GetNextTextElement(player.DisplayName).ToUpperInvariant();
+
     private static readonly string[] AvatarColors =
     [
-        "bg-red-500", "bg-orange-500", "bg-amber-500", "bg-emerald-500", "bg-teal-500", "bg-cyan-500",
-        "bg-indigo-500", "bg-violet-500", "bg-fuchsia-500", "bg-pink-500", "bg-rose-500", "bg-slate-500"
+        "#ffcdb9", "#bfcfff", "#adebd4", "#efcbf5", "#ffdb95", "#bbdefc", "#e7eba4", "#ffacc5"
     ];
 
-    private string GetAvatarColor(Guid id)
-    {
-        var index = table?.Participants.FindIndex(p => p.Id == id) ?? 0;
-        return AvatarColors[Math.Max(0, index) % AvatarColors.Length];
-    }
-
-    private static string GetSeatingPosition(int index, int totalCount)
-    {
-        var angle = -Math.PI / 2 + index * 2 * Math.PI / totalCount;
-        var x = 50 + 52 * Math.Cos(angle);
-        var y = 50 + 52 * Math.Sin(angle);
-        return FormattableString.Invariant($"left: {x}%; top: {y}%; transform: translate(-50%, -50%);");
-    }
+    private static string GetAvatarColor(Guid id) => AvatarColors[(uint)id.GetHashCode() % AvatarColors.Length];
 
     private bool showRenameModal;
     private string renameValue = "";

@@ -1,0 +1,19 @@
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="@Path" />
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    private string Path => Name switch
+    {
+        "arrow" => "M4 12h16 M14 6l6 6-6 6",
+        "link" => "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5 M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19",
+        "history" => "M3 11a9 9 0 1 1 2 7 M3 5v6h6 M12 7v5l3 2",
+        "people" => "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 3.2a4 4 0 0 1 0 7.6 M22 21v-2a4 4 0 0 0-3-3.9",
+        "eye" => "M2 12Q12 -4 22 12Q12 28 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+        "edit" => "M15 5l4 4 M3 21l5-1L21 7a2.8 2.8 0 0 0-4-4L4 16z",
+        _ => ""
+    };
+}

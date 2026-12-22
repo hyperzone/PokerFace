@@ -48,7 +48,7 @@ BROWSERS=chrome,msedge npm --prefix tests/browser test
 
 `EDGE_EXECUTABLE` permette di indicare il percorso dell'eseguibile di Edge. Il profilo di prova Firefox usa una cartella temporanea anche per i dati dell'applicazione, in modo da evitare [problemi di accesso al profilo su macOS](https://bugzilla.mozilla.org/show_bug.cgi?id=2060476). Il target `webkit` avvia il motore distribuito con Playwright. La verifica in Safari per macOS è una prova separata.
 
-Per ogni browser, `tests/browser/throws.test.mjs` avvia due giocatori isolati e due server su porte locali dinamiche. Genera gli stili Tailwind dai componenti Razor, senza dipendere dai CDN. Per visualizzare i log di avvio e della partita impostare `DEBUG_TEST=1`.
+Per ogni browser, `tests/browser/throws.test.mjs` avvia due giocatori isolati e due server su porte locali dinamiche. Usa gli stili locali dell'applicazione, controlla il mazzo a larghezze da 320 a 1440 px e prova il titolo della storia, lo storico e le preferenze per le animazioni. Per visualizzare i log di avvio e della partita impostare `DEBUG_TEST=1`.
 
 La prova verifica che dopo 1.000 clic ravvicinati i giocatori conservino un solo contesto audio ciascuno. Riapre il menu per 12 lanci, alterna i quattro oggetti e controlla ogni ricezione. Simula inoltre 100 animazioni sul ricevente, verifica il limite di 12 elementi e attende la loro rimozione. Dopo un errore JavaScript simulato il test richiede che riescano un nuovo lancio, i voti, la rivelazione delle carte e l'avvio del round successivo da parte del nuovo moderatore.
 
@@ -68,7 +68,9 @@ La prova verifica che dopo 1.000 clic ravvicinati i giocatori conservino un solo
 
 `PokerService` conserva il token nella sessione Blazor e lo invia nell'header `X-Participant-Token`. Il ruolo visualizzato deriva dai dati del partecipante. Dopo la riconnessione, `PokerRealTimeService` rientra nel gruppo e il client rilegge lo stato completo del tavolo. Se l'utente è già stato rimosso, l'interfaccia propone un nuovo ingresso.
 
-Il markup è in `Table.razor`. Il file `Table.razor.cs` gestisce le azioni, gli eventi asincroni, il conto alla rovescia e i suoni. Quando si lascia la pagina, il componente annulla le attività in corso e si scollega dagli eventi.
+`Home.razor` e `Table.razor` condividono `PokerLayout.razor` e gli stili locali in `wwwroot/poker.css`. Il moderatore può aggiungere un titolo facoltativo a ogni round. Lo storico mostra il titolo e la media. Dal profilo si possono modificare nome, suoni e animazioni per il tavolo corrente. Il client rispetta anche la preferenza di sistema per la riduzione del movimento.
+
+Il file `Table.razor.cs` gestisce le azioni, gli eventi asincroni, il conto alla rovescia e i suoni. Quando si lascia la pagina, il componente annulla le attività in corso e si scollega dagli eventi.
 
 ## Lanci e audio
 

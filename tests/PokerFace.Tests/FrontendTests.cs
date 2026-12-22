@@ -59,7 +59,7 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         await using var ctx = Player();
         var home = ctx.Render<Home>();
         await home.WaitForAssertionAsync(() => Assert.Contains("Tables Created", home.Markup), Timeout);
-        await home.Find("input[placeholder]").ChangeAsync("Sprint");
+        await home.Find("input[placeholder='e.g. Sprint 24 Planning']").ChangeAsync("Sprint");
         await home.Find("input[placeholder='Enter your name']").ChangeAsync("  ");
         await home.Find("form").SubmitAsync();
         Assert.Contains("Unable to create", home.Find("[role=alert]").TextContent);
@@ -78,13 +78,15 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         var id = api.CreateTable().TableId;
         var home = ctx.Render<Home>();
         await home.WaitForAssertionAsync(() => Assert.Contains("Tables Created", home.Markup), Timeout);
+        await home.Find("input[placeholder='Enter your name']").ChangeAsync("Bob");
+        await home.Find(".switch button:last-child").ClickAsync();
+        Assert.Equal("Bob", home.Find("input[placeholder='Enter your name']").GetAttribute("value"));
         const string link = "input[placeholder='Paste link or ID here']";
         await home.Find(link).ChangeAsync("not an invitation");
-        await home.FindAll("form")[1].SubmitAsync();
+        await home.Find("form").SubmitAsync();
         Assert.Contains("Invalid table ID", home.Find("[role=alert]").TextContent);
         await home.Find(link).ChangeAsync($"https://localhost/table/{id}/?source=test");
-        await home.FindAll("input[placeholder='Enter your name']")[1].ChangeAsync("Bob");
-        await home.FindAll("form")[1].SubmitAsync();
+        await home.Find("form").SubmitAsync();
         Assert.Equal(id, Service(ctx).CurrentTableId);
         Assert.EndsWith($"/table/{id}", ctx.Services.GetRequiredService<NavigationManager>().Uri);
     }
@@ -135,7 +137,7 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         Assert.Contains("Could not copy", page.Find("[role=alert]").TextContent);
         await Click(page, "aside button");
         await page.Find("input[placeholder='Enter new name']").InputAsync("Alicia");
-        await page.FindAll("button").Single(b => b.TextContent == "Save").ClickAsync();
+        await page.Find("#profile form").SubmitAsync();
         await page.WaitForAssertionAsync(() => Assert.Contains("Alicia", page.Find("header").TextContent), Timeout);
         Assert.Empty(page.FindAll("[role=alert]"));
         await Vote(page, "8");
@@ -155,16 +157,21 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         var guest = Open(bob, id);
         await guest.WaitForElementAsync("[data-seat]", Timeout);
         await host.WaitForAssertionAsync(() => Assert.Equal(2, host.FindAll("[data-seat]").Count), Timeout);
-        await Click(host, "main section button");
+        await host.Find(".start input").ChangeAsync("  Export CSV  ");
+        await host.Find(".start").SubmitAsync();
         await host.WaitForAssertionAsync(() => Assert.Contains("Voting starting", host.Markup), Timeout);
         Assert.Empty(host.FindAll(".perspective-card"));
         await host.WaitForElementAsync(".perspective-card", Timeout);
         await guest.WaitForElementAsync(".perspective-card", Timeout);
         Assert.DoesNotContain("Reveal Cards", guest.Markup);
+        Assert.Contains("Export CSV", guest.Find(".round").TextContent);
+        Assert.Contains("0 of 2 voted", host.Find(".progress").TextContent);
         await Vote(guest, "5");
         await Vote(guest, "8");
         await Vote(host, "8");
         await host.WaitForAssertionAsync(() => Assert.Equal(2, host.FindAll(".card-back-pattern").Count), Timeout);
+        Assert.Contains("2 of 2 voted", host.Find(".progress").TextContent);
+        Assert.Equal("8", guest.Find(".perspective-card[aria-pressed=true]").TextContent.Trim());
         Assert.DoesNotContain("Vote Distribution", host.Markup);
         Assert.All(host.FindAll("[data-seat]"), seat => Assert.DoesNotContain("8", seat.TextContent));
         await Click(host, "main section button");
@@ -172,16 +179,18 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         await host.WaitForAssertionAsync(() => Assert.Contains("New Round", host.Markup), Timeout);
         Assert.All(host.FindAll("[data-seat]"), seat => Assert.Contains("8", seat.TextContent));
         Assert.Contains("2 votes", guest.Markup);
+        Assert.Contains("Unanimous", host.Find(".round").TextContent);
+        Assert.Contains("Export CSV", host.Find("#history").TextContent);
         Assert.Contains("Round #1", host.Markup);
         alice.JSInterop.VerifyInvoke("pokerEffects.playTrumpet");
         Assert.Empty(guest.FindAll(".perspective-card"));
     }
 
     [Theory]
-    [InlineData("coffee", "?", "-")]
-    [InlineData("coffee", "13", "13")]
-    [InlineData("3", "5", "4")]
-    public async Task ResultsExcludeSpecialCardsFromAverage(string first, string second, string average)
+    [InlineData("coffee", "?", "-", null)]
+    [InlineData("coffee", "13", "13", null)]
+    [InlineData("3", "5", "4", "Range 3–5")]
+    public async Task ResultsExcludeSpecialCardsFromAverageAndRange(string first, string second, string average, string? range)
     {
         await using var ctx = Player();
         var id = await Create(ctx);
@@ -191,8 +200,10 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         api.Tables.Vote(id, bob.ParticipantId, second);
         api.Tables.EndSession(id);
         var page = Open(ctx, id);
-        await page.WaitForElementAsync("section .text-5xl", Timeout);
-        Assert.Equal(average, page.Find("section .text-5xl").TextContent.Trim());
+        await page.WaitForElementAsync("section .average", Timeout);
+        Assert.Equal(average, page.Find("section .average").TextContent.Trim());
+        Assert.Equal(range, page.FindAll(".range").SingleOrDefault()?.TextContent);
+        Assert.Equal(2, page.FindAll(".distribution progress").Count);
         Assert.Contains("Round #1", page.Markup);
         Assert.Contains("Vote Distribution", page.Markup);
     }
@@ -260,7 +271,7 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         await Click(page, ".perspective-card");
         Assert.Contains("Your vote was not recorded", page.Find("[role=alert]").TextContent);
         Assert.Empty(page.FindAll(".card-back-pattern"));
-        Assert.Empty(page.FindAll(".perspective-card.bg-primary"));
+        Assert.Empty(page.FindAll(".perspective-card[aria-pressed=true]"));
     }
 
     [Fact]

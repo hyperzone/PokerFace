@@ -1,6 +1,6 @@
 @page "/table/{TableId:guid}"
 @using PokerFace.Client.Components.Layout
-@layout TableLayout
+@layout PokerLayout
 @inject PokerService PokerService
 @inject PokerRealTimeService RealTime
 @inject NavigationManager Navigation
@@ -16,414 +16,283 @@
 
 @if (needsToJoin)
 {
-    @* Join Screen - Kept simple but styled with Tailwind *@
-    <div class="flex items-center justify-center min-h-screen bg-gray-50 p-4">
-        <div class="w-full max-w-md bg-white rounded-xl shadow-lg p-8 border border-gray-100">
-            <div class="text-center mb-8">
-                 <img src="images/logo.png" alt="Daze Logo" class="h-8 mx-auto mb-4" />
-                <h3 class="text-2xl font-bold text-gray-900">Join Table</h3>
-                <p class="text-gray-500 mt-2">You need to join this table to participate.</p>
-            </div>
-            
-            <EditForm Model="@joinModel" OnValidSubmit="HandleJoin" class="space-y-6">
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Display Name</label>
-                    <InputText @bind-Value="joinModel.DisplayName" class="w-full rounded-lg border-gray-300 focus:border-primary focus:ring-primary shadow-sm" placeholder="Your Name" maxlength="50" required />
-                </div>
-                
-                <div class="flex items-center">
-                    <InputCheckbox @bind-Value="joinModel.IsObserver" id="joinObserver" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded" />
-                    <label for="joinObserver" class="ml-2 block text-sm text-gray-900">Join as Observer</label>
-                </div>
-                
-                <button type="submit" disabled="@(isBusy || !RendererInfo.IsInteractive)" class="w-full flex justify-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-bold text-white bg-primary hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-colors disabled:opacity-50">
-                     @if (isBusy) { <span>Joining...</span> } else { <span>Join Now</span> }
+    <header class="bar"><Brand /></header>
+    <main class="landing">
+        <div class="intro">
+            <CardFan />
+            <h1>Take a seat.</h1>
+            <p>Join your team for planning poker.</p>
+        </div>
+        <div class="panel">
+            <h2>Join Table</h2>
+            <EditForm Model="@joinModel" OnValidSubmit="HandleJoin">
+                <label>Display name
+                    <InputText @bind-Value="joinModel.DisplayName" placeholder="Your Name" maxlength="50" autocomplete="nickname" required />
+                </label>
+                <label class="check"><InputCheckbox @bind-Value="joinModel.IsObserver" id="joinObserver" /> Join as observer</label>
+                @if (errorMessage != null)
+                {
+                    <p class="error" role="alert">@errorMessage</p>
+                }
+                <button type="submit" class="primary" disabled="@(isBusy || !RendererInfo.IsInteractive)">
+                    @(isBusy ? "Joining…" : "Join Now") <Icon Name="arrow" />
                 </button>
             </EditForm>
-             @if (!string.IsNullOrEmpty(errorMessage))
-            {
-                <div class="mt-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded text-sm">
-                    @errorMessage
-                </div>
-            }
         </div>
-    </div>
+    </main>
 }
-else if (isLoading)
+else if (isLoading || table == null)
 {
-     <div class="flex items-center justify-center min-h-screen bg-gray-50">
-        <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-    </div>
-}
-else if (table == null)
-{
-    <div class="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-4">
-        <h3 class="text-2xl font-bold text-red-600 mb-2">Failed to load table</h3>
-        <p class="text-gray-500 mb-6">The table might not exist or the server is unavailable.</p>
-        <button class="px-6 py-2 bg-primary text-white rounded-lg hover:bg-blue-700 transition-colors" @onclick='() => Navigation.NavigateTo("/")'>Go Home</button>
-    </div>
+    <main class="empty-room">
+        @if (isLoading)
+        {
+            <p role="status">Connecting to the table…</p>
+        }
+        else
+        {
+            <h1>Failed to load table</h1>
+            <p>The table might not exist or the server is unavailable.</p>
+            <a href="/">Go Home</a>
+        }
+    </main>
 }
 else
 {
+    var seated = table.Participants.Where(p => !p.IsObserver).ToList();
+    var voted = seated.Count(p => p.HasVoted);
+    var active = session?.IsActive == true;
+    var revealed = session is { IsActive: false, EndedAt: not null };
+    var unanimous = revealed && IsUnanimous(session!);
+
+    <header class="bar game-bar">
+        <Brand />
+        <h1 title="@table.TableName">@table.TableName</h1>
+        <button class="tool invite" aria-label="@(linkCopied ? "Copied!" : "Copy Room Link")" title="Copy Room Link" @onclick="CopyLink">
+            <Icon Name="link" /><span>@(linkCopied ? "Copied!" : "Copy Room Link")</span>
+        </button>
+        <button class="tool" popovertarget="history" aria-label="History" title="History">
+            <Icon Name="history" /><span>History</span>
+        </button>
+        <button class="tool" popovertarget="players" aria-label="Participants (@table.Participants.Count)" title="Participants">
+            <Icon Name="people" /><span>Participants (@table.Participants.Count)</span>
+        </button>
+        <button class="profile" popovertarget="profile" aria-label="Your profile and effects" title="@me?.DisplayName">
+            <span class="avatar" style="--tone:@GetAvatarColor(me!.Id)">@Initial(me)</span>
+            <span class="nickname">@me.DisplayName</span>
+        </button>
+    </header>
+
+    <aside popover="auto" id="profile" class="drawer" aria-label="Your profile">
+        <h2>@me.DisplayName</h2>
+        <p>@(isModerator ? "Moderator" : "Team member") · @(isObserver ? "Observer" : "Voter")</p>
+        @if (showRenameModal)
+        {
+            <form @onsubmit="SubmitRename" @onsubmit:preventDefault>
+                <label>Display name
+                    <input type="text" @bind="renameValue" @bind:event="oninput" placeholder="Enter new name" maxlength="50" required />
+                </label>
+                <div class="actions">
+                    <button type="button" class="tool" @onclick="CloseRenameModal">Cancel</button>
+                    <button type="submit" class="primary" disabled="@string.IsNullOrWhiteSpace(renameValue)">Save</button>
+                </div>
+                @if (errorMessage != null)
+                {
+                    <p class="error">@errorMessage</p>
+                }
+            </form>
+        }
+        else
+        {
+            <button class="tool" @onclick="OpenRenameModal"><Icon Name="edit" /> Change Name</button>
+        }
+        <label class="check"><input type="checkbox" @bind="soundEnabled" /> Sound effects</label>
+        <label class="check"><input type="checkbox" @bind="motionEnabled" /> Animations</label>
+        <a href="/">Leave table</a>
+    </aside>
+    <aside popover="auto" id="history" class="drawer" aria-label="Round history">
+        <h2>History</h2>
+        @if (table.PreviousSessions.Count == 0)
+        {
+            <p>No previous rounds.</p>
+        }
+        @foreach (var round in table.PreviousSessions)
+        {
+            <div class="detail" @key="round.Id">
+                <span>Round #@round.SessionNumber <small>@round.Topic</small></span>
+                <strong>Avg. @GetAverageVote(round)</strong>
+            </div>
+        }
+    </aside>
+    <aside popover="auto" id="players" class="drawer" aria-label="Team">
+        <h2>@table.Participants.Count(p => p.IsConnected) online</h2>
+        @foreach (var p in table.Participants.OrderByDescending(p => p.IsConnected).ThenBy(p => p.DisplayName))
+        {
+            <div class="detail" @key="p.Id">
+                <span class="avatar" style="--tone:@GetAvatarColor(p.Id)">@Initial(p)</span>
+                <span>@p.DisplayName @(p.Id == me.Id ? "(You)" : "")
+                    <small>@(p.IsModerator ? "Moderator " : "")@(p.IsObserver ? "Observer" : "")</small>
+                </span>
+                <strong>@(!p.IsConnected ? "Offline" : active && !p.IsObserver ? p.HasVoted ? "✓ Voted" : "Thinking" : "Online")</strong>
+            </div>
+        }
+    </aside>
     @if (errorMessage != null)
     {
-        <div role="alert" class="bg-red-50 text-red-700 p-3">@errorMessage</div>
+        <div class="notice" role="alert">@errorMessage <button aria-label="Dismiss" @onclick="() => errorMessage = null">×</button></div>
     }
-    <!-- BEGIN: MainHeader -->
-    <header class="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between z-10 shadow-sm relative">
-        <div class="flex items-center space-x-6">
-            <div class="flex items-center cursor-pointer" @onclick='() => Navigation.NavigateTo("/")'>
-                 <img src="images/logo.png" alt="Daze Logo" class="h-8 md:h-8" />
-            </div>
-            <div class="h-6 w-px bg-gray-200 hidden md:block"></div>
-            <div class="flex flex-col">
-                <h1 class="text-lg font-bold text-gray-900 leading-tight">@table.TableName</h1>
-                <div class="flex items-center gap-2">
-                    <button class="text-xs font-medium text-primary hover:underline flex items-center" @onclick="CopyLink">
-                        <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-                        Copy Room Link
-                    </button>
-                    @if (linkCopied)
-                    {
-                        <span class="text-xs text-green-600 font-bold fade-out">Copied!</span>
-                    }
-                </div>
-            </div>
-        </div>
-        
-        <div class="flex items-center gap-3">
-             <div class="ml-4 flex items-center gap-2">
-                 <span class="hidden md:inline text-sm font-medium text-gray-600">@me?.DisplayName</span>
-                 <div class="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm border border-primary/20">
-                     @(me?.DisplayName?.FirstOrDefault().ToString().ToUpper() ?? "?")
-                 </div>
-             </div>
-        </div>
-    </header>
-    <!-- END: MainHeader -->
+    <div role="status" class="copy-status">@(linkCopied ? "Copied!" : "")</div>
 
-    <style>
-        .emoji-projectile {
-            position: absolute;
-            z-index: 100;
-            pointer-events: none;
-            font-size: 2.5rem;
-            animation: fly-emoji 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
-            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.1));
-        }
-
-        @@keyframes fly-emoji {
-            0% {
-                left: var(--start-x);
-                top: var(--start-y);
-                transform: translate(-50%, -50%) scale(0.2) rotate(0deg);
-                opacity: 0;
-            }
-            15% {
-                opacity: 1;
-                transform: translate(-50%, -50%) scale(1.5) rotate(15deg);
-            }
-            100% {
-                left: var(--end-x);
-                top: var(--end-y);
-                transform: translate(-50%, -50%) scale(0.8) rotate(360deg);
-                opacity: 0;
-            }
-        }
-
-        .emoji-menu-enter {
-            animation: emoji-pop 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
-        }
-
-        @@keyframes emoji-pop {
-            0% { transform: scale(0.5) translateY(10px); opacity: 0; }
-            100% { transform: scale(1) translateY(0); opacity: 1; }
-        }
-    </style>
-
-    <!-- BEGIN: GameRoomArea -->
-    <main class="flex-1 flex overflow-hidden relative">
-        
-        @if (isCountingDown)
-        {
-            <div class="absolute inset-0 z-50 flex flex-col items-center justify-center bg-slate-900/80 backdrop-blur-sm text-white">
-                 <h1 class="text-9xl font-black mb-4 animate-bounce">@countdownValue</h1>
-                 <h2 class="text-3xl font-medium text-white/80">@countdownLabel</h2>
-            </div>
-        }
-
-        <!-- BEGIN: LeftPanel (History) -->
-        <aside class="hidden lg:flex w-64 bg-white border-r border-gray-200 flex-col z-20 shadow-xl">
-            <div class="p-4 border-b border-gray-100">
-                <h3 class="font-bold text-gray-900">History</h3>
-            </div>
-            
-            <div class="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-2">
-                 @if (table.PreviousSessions.Count == 0)
-                 {
-                     <div class="p-4 text-center text-gray-400 text-sm">No previous rounds.</div>
-                 }
-                 @foreach (var s in table.PreviousSessions)
-                 {
-                     <div @key="s.Id" class="p-3 bg-white border border-gray-100 flex items-center justify-between hover:bg-gray-50 transition-colors rounded-lg shadow-sm">
-                        <div class="flex flex-col">
-                            <span class="text-sm font-bold text-gray-900">Round #@s.SessionNumber</span>
-                        </div>
-                        <div class="font-black text-xl text-primary">
-                            @GetAverageVote(s)
-                        </div>
-                     </div>
-                 }
-            </div>
-        </aside>
-        <!-- END: LeftPanel -->
-
-        <!-- BEGIN: TableView -->
-        <section class="flex-1 relative flex flex-col items-center justify-center p-4 md:p-12 bg-slate-50 overflow-hidden">
-            
-            <!-- Central Gaming Table -->
-            <div class="relative w-full max-w-4xl aspect-[2/1] poker-table-gradient rounded-[100px] md:rounded-[200px] shadow-2xl flex items-center justify-center border-gray-200">
-                
-                <!-- Center Content Overlay -->
-                <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
-                     <div class="flex flex-col items-center justify-center text-center p-4 z-10">
-                        @if (session?.IsActive == true)
+    <main class="game @(motionEnabled ? "" : "still")" @onclick="CloseEmojiMenu" @onkeydown="HandleGameKey">
+        <div class="arena">
+            <div class="mat">
+                <div @ref="emojiLayer" class="throws" aria-hidden="true"></div>
+                @for (int row = 0; row < 2; row++)
+                {
+                    var topCount = (seated.Count + 1) / 2;
+                    var players = row == 0 ? seated.Take(topCount) : seated.Skip(topCount);
+                    <div class="seats @(row == 0 ? "north" : "south")">
+                        @foreach (var player in players)
                         {
-                            <div class="opacity-10 mb-4">
-                                <img src="images/logo.png" alt="Daze Watermark" class="w-32 md:w-48 grayscale" />
-                            </div>
-                            <h2 class="text-xl md:text-2xl font-bold text-gray-800">@session.Topic</h2>
-                            <p class="text-primary font-medium animate-pulse mt-2">Voting in progress...</p>
-                            @if (isModerator)
-                            {
-                                <div class="mt-6 pointer-events-auto">
-                                    <button class="px-8 py-3 text-lg font-bold text-white bg-primary rounded-full hover:bg-blue-700 shadow-xl transition-all transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2" 
-                                            disabled="@(isCountingDown || isProcessingAction)" 
-                                            @onclick="EndSession">
-                                        <span class="material-symbols-outlined">visibility</span>
-                                        Reveal Cards
-                                    </button>
-                                </div>
-                            }
-                        }
-                        else if (session?.IsActive == false && session.EndedAt.HasValue)
-                        {
-                             <div class="text-center">
-                                <p class="text-gray-500 uppercase tracking-widest text-xs font-bold mb-1">Average</p>
-                                <div class="text-5xl md:text-6xl font-black text-gray-900 mb-2">@GetAverageVote()</div>
-                                <h3 class="text-lg font-bold text-gray-700 truncate max-w-md mb-6">@session.Topic</h3>
-                                @if (isModerator)
+                            var mine = player.Id == me.Id;
+                            var vote = revealed ? session!.Votes.FirstOrDefault(v => v.ParticipantId == player.Id)?.Value : null;
+                            <div @key="player.Id" data-seat="@player.Id" class="seat @(mine ? "mine" : "")">
+                                <button class="chip cursor-pointer" disabled="@mine" title="@player.DisplayName"
+                                        aria-label="@(mine ? "Your seat" : $"Throw an emoji to {player.DisplayName}")"
+                                        @onclick="() => ToggleEmojiMenu(player.Id)" @onclick:stopPropagation="true">
+                                    <span class="avatar" style="--tone:@GetAvatarColor(player.Id)">@Initial(player)</span>
+                                    <span class="nickname">@(mine ? "You" : player.DisplayName)</span>
+                                </button>
+                                @if (vote != null)
                                 {
-                                    <div class="pointer-events-auto flex justify-center">
-                                        <button class="px-8 py-3 text-lg font-bold text-primary bg-white border-2 border-primary rounded-full hover:bg-blue-50 shadow-lg transition-all transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2" 
-                                                disabled="@(isCountingDown || isProcessingAction)" 
-                                                @onclick="StartSession">
-                                            <span class="material-symbols-outlined">refresh</span>
-                                            New Round
-                                        </button>
-                                    </div>
+                                    <span class="mini face">@CardValue(vote)</span>
                                 }
-                             </div>
+                                else if (active && player.HasVoted)
+                                {
+                                    <span class="mini back card-back-pattern" aria-label="Voted"><b>✓</b></span>
+                                }
+                                else if (active || revealed)
+                                {
+                                    <span class="mini pending" aria-label="No vote">···</span>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+                <section class="round">
+                    @if (isCountingDown)
+                    {
+                        <div role="status">
+                            <div class="eyebrow">@countdownLabel</div>
+                            <strong @key="countdownValue" class="countdown">@countdownValue</strong>
+                        </div>
+                    }
+                    else if (active)
+                    {
+                        <div class="eyebrow live">Round #@session!.SessionNumber · Voting in progress</div>
+                        <h2>@(string.IsNullOrWhiteSpace(session.Topic) ? "Choose your estimate" : session.Topic)</h2>
+                        <div class="progress" role="status">
+                            <progress max="@Math.Max(1, seated.Count)" value="@voted" aria-label="Votes received"></progress>
+                            @voted of @seated.Count voted
+                        </div>
+                        @if (isModerator)
+                        {
+                            <button class="primary warm" disabled="@isProcessingAction" @onclick="EndSession">
+                                <Icon Name="eye" /> Reveal Cards
+                            </button>
+                        }
+                    }
+                    else
+                    {
+                        @if (revealed)
+                        {
+                            <div class="eyebrow">Round #@session!.SessionNumber · Results</div>
+                            <h2>@(string.IsNullOrWhiteSpace(session.Topic) ? "Round complete" : session.Topic)</h2>
+                            <div class="score">
+                                Average <strong class="average">@GetAverageVote()</strong>
+                                @if (unanimous)
+                                {
+                                    <span class="consensus">✓ Unanimous</span>
+                                }
+                                else if (VoteRange(session) is { } range)
+                                {
+                                    <span class="range">Range @range</span>
+                                }
+                            </div>
                         }
                         else
                         {
-                            <div class="opacity-10 mb-4">
-                                <img src="images/logo.png" alt="Daze Watermark" class="w-32 md:w-48 grayscale" />
-                            </div>
-                            <p class="text-gray-400 font-medium">Waiting for round to start...</p>
-                            @if (isModerator)
-                            {
-                                <div class="mt-6 pointer-events-auto">
-                                     <button class="px-8 py-3 text-lg font-bold text-white bg-primary rounded-full hover:bg-blue-700 shadow-xl transition-all transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2" 
-                                             disabled="@(isCountingDown || isProcessingAction)" 
-                                             @onclick="StartSession">
-                                         <span class="material-symbols-outlined">play_arrow</span>
-                                         Start Round
-                                     </button>
-                                </div>
-                            }
+                            <div class="eyebrow">Planning poker</div>
+                            <h2>@(isModerator ? "Ready to play?" : "Waiting for the moderator")</h2>
+                            <p>@(seated.Count == 1 ? "1 voter" : $"{seated.Count} voters") at the table</p>
                         }
-                    </div>
-                </div>
-
-                <div @ref="emojiLayer" class="absolute inset-0 pointer-events-none" aria-hidden="true"></div>
-
-                <!-- Players around the table -->
-                @{ var seated = table.Participants.Where(p => !p.IsObserver).ToList(); }
-                @for (var index = 0; index < seated.Count; index++)
-                {
-                   var participant = seated[index];
-                   var position = GetSeatingPosition(index, seated.Count);
-                   var isMe = participant.Id == me?.Id;
-                   var hasVoted = participant.HasVoted;
-                   var isRevealed = session?.IsActive == false && session.EndedAt.HasValue;
-                   var voteValue = session?.Votes.FirstOrDefault(v => v.ParticipantId == participant.Id)?.Value;
-
-                   <div @key="participant.Id" data-seat="@participant.Id" class="absolute flex flex-col items-center transition-all duration-500 ease-out" style="@position">
-                        
-                        <!-- Avatar -->
-                        <div class="relative cursor-pointer group" @onclick="() => ToggleEmojiMenu(participant.Id)" @onclick:stopPropagation="true">
-                            <div class="w-12 h-12 md:w-14 md:h-14 rounded-full border-4 border-white shadow-lg flex items-center justify-center mb-2 overflow-hidden @($"{GetAvatarColor(participant.Id)} text-white") transition-all duration-300 group-hover:scale-110 group-hover:ring-4 group-hover:ring-primary/20">
-                                <div class="w-full h-full flex items-center justify-center font-bold text-lg md:text-xl">
-                                    @(participant.DisplayName?.FirstOrDefault().ToString().ToUpper())
-                                </div>
-                            </div>
-                            @if (isMe) { <div class="absolute -bottom-1 left-1/2 -translate-x-1/2 bg-yellow-400 text-[10px] font-bold px-1.5 rounded-full text-yellow-900 border border-white">YOU</div> }
-                            
-                            <!-- Emoji Context Menu -->
-                            @if (emojiMenuTargetId == participant.Id)
-                            {
-                                <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-4 bg-white dark:bg-slate-800 rounded-full shadow-2xl border border-gray-100 dark:border-white/10 p-1.5 flex gap-1 z-[100] emoji-menu-enter">
-                                    @foreach (var emoji in EmojiThrows.Allowed)
-                                    {
-                                        <button class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors text-xl" @onclick="() => ThrowEmoji(participant.Id, emoji)" @onclick:stopPropagation="true">
-                                            @emoji
-                                        </button>
-                                    }
-                                </div>
-                            }
-                        </div>
-                        
-                        <!-- Name Badge -->
-                        <span class="text-xs font-bold bg-white px-2 py-0.5 rounded shadow text-gray-700 truncate max-w-[80px]">@participant.DisplayName</span>
-
-                        <!-- Card (if voted or revealed) -->
-                        @if (isRevealed && voteValue != null)
+                        @if (isModerator)
                         {
-                             <div class="mt-2 text-center transform rotate-0">
-                                 <div class="w-10 h-14 md:w-12 md:h-16 bg-white border-2 border-primary rounded-md shadow-md flex items-center justify-center text-xl font-bold text-primary">
-                                      @if (voteValue == "coffee")
-                                      {
-                                          <span class="material-symbols-outlined text-2xl md:text-3xl">local_cafe</span>
-                                      }
-                                      else
-                                      {
-                                          @voteValue
-                                      }
-                                 </div>
-                             </div>
+                            <form class="start" @onsubmit="StartSession" @onsubmit:preventDefault>
+                                <input @bind="topic" placeholder="Story title (optional)" aria-label="Story title" maxlength="500" />
+                                <button type="submit" class="primary warm" disabled="@isProcessingAction">
+                                    @(revealed ? "New Round" : "Start Round") <Icon Name="arrow" />
+                                </button>
+                            </form>
                         }
-                        else if (hasVoted)
-                        {
-                             <div class="mt-2 w-10 h-14 md:w-12 md:h-16 card-back-pattern rounded-md shadow-md animate-bounce"></div>
-                        }
-                        else if (session?.IsActive == true)
-                        {
-                             <div class="mt-2 w-10 h-14 md:w-12 md:h-16 border-2 border-dashed border-gray-400 rounded-md bg-white/80 shadow-sm transition-all duration-300"></div>
-                        }
-                   </div>
-                }
-
-            </div>
-        </section>
-        <!-- END: TableView -->
-
-        <!-- BEGIN: RightPanel (Participants) -->
-        <aside class="hidden lg:flex w-80 bg-white border-l border-gray-200 flex-col z-20 shadow-xl">
-            <div class="p-4 border-b border-gray-100 flex items-center justify-between">
-                <h3 class="font-bold text-gray-900">Participants (@table.Participants.Count)</h3>
-                 <span class="text-xs font-medium text-gray-500">
-                     @table.Participants.Count(p => p.IsConnected) Online
-                 </span>
-            </div>
-            
-            <div class="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-2">
-                 @foreach (var p in table.Participants.OrderByDescending(p => p.IsConnected).ThenBy(p => p.DisplayName))
-                {
-                    <div @key="p.Id" class="p-3 bg-white border-b border-gray-50 flex items-center justify-between hover:bg-gray-50 transition-colors rounded-lg @(p.IsConnected ? "" : "opacity-60")">
-                        <div class="flex items-center space-x-3 min-w-0">
-                            <div class="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center font-bold text-xs @(p.IsConnected ? $"{GetAvatarColor(p.Id)} text-white" : "bg-gray-200 text-gray-500")">
-                                @(p.DisplayName?.FirstOrDefault().ToString().ToUpper())
-                            </div>
-                            <div class="flex flex-col min-w-0">
-                                <span class="text-sm font-medium text-gray-900 flex items-center gap-1 truncate">
-                                    @p.DisplayName 
-                                    @if(p.Id == me?.Id) 
-                                    { 
-                                        <span class="text-gray-400 text-xs">(You)</span>
-                                        <button class="text-gray-400 hover:text-primary ml-1" @onclick="OpenRenameModal">
-                                            <span class="material-symbols-outlined text-[16px]">edit</span>
-                                        </button>
-                                    }
-                                </span>
-                                @if (p.IsModerator)
-                                {
-                                    <span class="text-[10px] font-bold text-primary uppercase tracking-wider">Moderator</span>
-                                }@if (p.IsObserver) { <span class="text-[10px] text-gray-500 uppercase">Observer</span> }
-                            </div>
-                        </div>
-                        <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 @(p.IsConnected ? "bg-green-500" : "bg-slate-300") shadow-sm"></span>
-                    </div>
-                }
-            </div>
-            
-            @if (session?.IsActive == false && session.EndedAt.HasValue)
-            {
-                <div class="p-4 bg-gray-50 border-t border-gray-200">
-                    <h4 class="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Vote Distribution</h4>
-                    <div class="flex flex-wrap gap-2">
-                        @foreach (var dist in GetVoteDistribution())
-                        {
-                            <div @key="dist.Key" class="flex flex-col items-center bg-white border border-gray-200 rounded p-2 min-w-[3rem] shadow-sm">
-                                <span class="text-lg font-bold text-gray-900">@dist.Key</span>
-                                <span class="text-xs font-medium text-gray-500">@dist.Value @(dist.Value == 1 ? "vote" : "votes")</span>
-                            </div>
-                        }
-                    </div>
-                </div>
-            }
-        </aside>
-        <!-- END: RightPanel -->
-        
-    </main>
-    <!-- END: GameRoomArea -->
-
-    <!-- BEGIN: CardSelectionFooter -->
-    @if (!isObserver && session?.IsActive == true && !isCountingDown)
-    {
-        <footer class="bg-white border-t border-gray-200 p-4 md:p-6 shadow-[0_-10px_30px_rgba(0,0,0,0.05)] z-30 relative">
-            <div class="max-w-6xl mx-auto flex flex-col items-center">
-                <p class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">Choose your card</p>
-                <div class="flex space-x-3 overflow-x-auto pb-4 w-full justify-center scroll-smooth px-4">
-                    @foreach (var val in VoteValues.UpdateAll)
-                    {
-                         var isSelected = myVote == val;
-                        <button @key="val" class="perspective-card w-14 h-20 md:w-16 md:h-24 flex-shrink-0 rounded-lg flex items-center justify-center text-xl md:text-2xl font-bold shadow-sm transition-all duration-200
-                                @(isSelected 
-                                    ? "bg-primary border-2 border-primary text-white ring-4 ring-primary/20 -translate-y-4 shadow-xl scale-110" 
-                                    : "bg-white border-2 border-gray-200 text-primary hover:border-primary hover:text-white hover:bg-primary hover:shadow-lg")"
-                                disabled="@isVoting" @onclick="() => CastVote(val)">
-                            @if (val == "coffee")
-                            {
-                                <span class="material-symbols-outlined text-2xl md:text-3xl">local_cafe</span>
-                            }
-                            else
-                            {
-                                @val
-                            }
-                        </button>
                     }
-                </div>
-            </div>
-        </footer>
-    }
-    <!-- END: CardSelectionFooter -->
-}
-
-@if (showRenameModal)
-{
-    <div class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-sm animate-fade-in relative z-[60]">
-            <h3 class="text-lg font-bold text-gray-900 mb-4">Change Name</h3>
-            <input type="text" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all mb-4" 
-                   @bind="renameValue" @bind:event="oninput" 
-                   placeholder="Enter new name" maxlength="50"
-                   @onkeydown="@(e => e.Key == "Enter" ? SubmitRename() : Task.CompletedTask)" />
-            
-            <div class="flex justify-end gap-2">
-                <button class="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium transition-colors" @onclick="CloseRenameModal">Cancel</button>
-                <button class="px-4 py-2 bg-primary text-white rounded-lg text-sm font-bold hover:bg-blue-700 transition-colors" @onclick="SubmitRename">Save</button>
+                </section>
+                @if (seated.Find(p => p.Id == emojiMenuTargetId) is { } target)
+                {
+                    <div class="emoji-menu-enter" @onclick:stopPropagation="true">
+                        <span>Throw to @target.DisplayName</span>
+                        <div>
+                            @foreach (var emoji in EmojiThrows.Allowed)
+                            {
+                                <button @onclick="() => ThrowEmoji(target.Id, emoji)">@emoji</button>
+                            }
+                        </div>
+                    </div>
+                }
             </div>
         </div>
-    </div>
+        <footer class="tray">
+            @if (!isCountingDown && active && !isObserver)
+            {
+                <p role="status">
+                    @if (myVote != null)
+                    {
+                        <strong>You voted @CardValue(myVote)</strong> <span>Change your vote until the reveal.</span>
+                    }
+                    else
+                    {
+                        <strong>Choose your card</strong> <span>Your vote stays hidden until the reveal.</span>
+                    }
+                </p>
+                <div class="deck">
+                    @foreach (var value in VoteValues.UpdateAll)
+                    {
+                        <button @key="value" class="perspective-card" aria-pressed="@(myVote == value ? "true" : "false")"
+                                aria-label="@(value switch { "coffee" => "Coffee break", "?" => "Unsure", _ => $"Vote {value}" })"
+                                disabled="@isVoting" @onclick="() => CastVote(value)">@CardValue(value)</button>
+                    }
+                </div>
+            }
+            else if (!isCountingDown && revealed)
+            {
+                <h2>Vote Distribution</h2>
+                <div class="distribution">
+                    @foreach (var result in GetVoteDistribution())
+                    {
+                        <div>
+                            <b>@CardValue(result.Key)</b> @result.Value @(result.Value == 1 ? "vote" : "votes")
+                            <progress aria-hidden="true" max="@session!.Votes.Count" value="@result.Value"></progress>
+                        </div>
+                    }
+                    @if (session!.Votes.Count == 0)
+                    {
+                        <p>No votes this round.</p>
+                    }
+                </div>
+            }
+            else
+            {
+                <p>@(isCountingDown ? countdownLabel : isObserver ? "You’re observing this table." : "Share the room link to invite your team.")</p>
+            }
+        </footer>
+    </main>
 }

@@ -1,201 +1,117 @@
-﻿@page "/"
-@using PokerFace.Client.Components.Layout
-@layout LandingLayout
+@page "/"
+@layout PokerLayout
 @inject PokerService PokerService
 @inject NavigationManager Navigation
 @rendermode InteractiveServer
 
 <PageTitle>PokerPlanning.it</PageTitle>
 
-<!-- Hero Section -->
-<div class="text-center mb-12 max-w-2xl">
-    <h1 class="text-5xl md:text-7xl font-black text-slate-900 dark:text-white tracking-tight mb-4">
-        Poker<span class="text-primary">Planning</span>
-    </h1>
-    <p class="text-lg md:text-xl text-slate-600 dark:text-slate-400 font-medium">
-        Real-time Planning Poker for Agile Teams.
-    </p>
-</div>
+<header class="bar"><Brand /></header>
+<main class="landing">
+    <div class="intro">
+        <CardFan />
+        <h1>Different estimates.<br /><em>One team.</em></h1>
+        <p>Real-time planning poker for agile teams.</p>
+    </div>
 
-<!-- Action Container -->
-<div class="grid grid-cols-1 md:grid-cols-2 gap-8 w-full max-w-5xl">
-    
-    <!-- Create New Table Section -->
-    <section class="bg-white dark:bg-slate-900/40 p-8 rounded-xl border border-slate-200 dark:border-white/5 shadow-xl shadow-slate-200/50 dark:shadow-none flex flex-col h-full">
-        <div class="flex items-center gap-3 mb-8">
-            <div class="bg-primary/10 p-2 rounded-lg">
-                <span class="material-symbols-outlined text-primary">add_circle</span>
-            </div>
-            <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Create New Table</h2>
+    <div class="panel">
+        <div class="switch" role="group" aria-label="Table access">
+            <button type="button" aria-pressed="@Pressed(!joining)" disabled="@isBusy" @onclick="() => SwitchMode(false)">Create table</button>
+            <button type="button" aria-pressed="@Pressed(joining)" disabled="@isBusy" @onclick="() => SwitchMode(true)">Join table</button>
         </div>
-        
-        <EditForm Model="@createModel" OnValidSubmit="HandleCreate" class="flex-1 flex flex-col">
-            <div class="space-y-6 flex-1">
-                <div class="space-y-2">
-                    <label class="text-sm font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Table Name</label>
-                    <InputText @bind-Value="createModel.TableName" class="w-full bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 rounded-lg h-12 px-4 focus:ring-2 focus:ring-primary focus:border-transparent transition-all outline-none dark:text-white" placeholder="e.g. Sprint 24 Planning" maxlength="100" required />
-                </div>
-                <div class="space-y-2">
-                    <label class="text-sm font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Your Name</label>
-                     <InputText @bind-Value="createModel.ModeratorName" class="w-full bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 rounded-lg h-12 px-4 focus:ring-2 focus:ring-primary focus:border-transparent transition-all outline-none dark:text-white" placeholder="Enter your name" maxlength="50" required />
-                </div>
-                <label class="flex items-center gap-3 cursor-pointer group py-2">
-                    <div class="relative flex items-center">
-                        <InputCheckbox @bind-Value="createModel.IsObserver" class="peer sr-only" />
-                        <div class="w-11 h-6 bg-slate-200 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                    </div>
-                    <span class="text-sm font-medium text-slate-600 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition-colors">Join as Observer</span>
+        <EditForm Model="@player" OnValidSubmit="EnterTable">
+            <label>Your name
+                <InputText @bind-Value="player.DisplayName" placeholder="Enter your name" maxlength="50" autocomplete="nickname" required />
+            </label>
+            @if (joining)
+            {
+                <label>Table ID or invite link
+                    <InputText @bind-Value="invite" placeholder="Paste link or ID here" required />
                 </label>
-            </div>
-            <button type="submit" disabled="@(isBusy || !RendererInfo.IsInteractive)" class="mt-8 w-full bg-daze-orange hover:bg-daze-orange/90 text-white font-bold py-4 rounded-lg transition-all transform active:scale-[0.98] flex items-center justify-center gap-2 shadow-lg shadow-daze-orange/20 disabled:opacity-50 disabled:cursor-not-allowed">
-                @if (isBusy) { <span class="spinner-border spinner-border-sm"></span> }
-                <span class="material-symbols-outlined">rocket_launch</span>
-                Create Table
+            }
+            else
+            {
+                <label>Table name
+                    <InputText @bind-Value="tableName" placeholder="e.g. Sprint 24 Planning" maxlength="100" required />
+                </label>
+            }
+            <label class="check"><InputCheckbox @bind-Value="player.IsObserver" /> Join as observer</label>
+            @if (errorMessage != null)
+            {
+                <p class="error" role="alert">@errorMessage</p>
+            }
+            <button type="submit" class="primary" disabled="@(isBusy || !RendererInfo.IsInteractive)">
+                @(isBusy ? "Connecting…" : joining ? "Join Table" : "Create Table") <Icon Name="arrow" />
             </button>
         </EditForm>
-    </section>
-
-    <!-- Join Existing Table Section -->
-    <section class="bg-white dark:bg-slate-900/40 p-8 rounded-xl border border-slate-200 dark:border-white/5 shadow-xl shadow-slate-200/50 dark:shadow-none flex flex-col h-full">
-        <div class="flex items-center gap-3 mb-8">
-            <div class="bg-blue-500/10 p-2 rounded-lg">
-                <span class="material-symbols-outlined text-blue-500">group_add</span>
-            </div>
-            <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Join Existing Table</h2>
-        </div>
-        
-        <EditForm Model="@joinModel" OnValidSubmit="HandleJoin" class="flex-1 flex flex-col">
-            <div class="space-y-6 flex-1">
-                <div class="space-y-2">
-                    <label class="text-sm font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Table ID / Invite Link</label>
-                    <InputText @bind-Value="joinTableIdString" class="w-full bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 rounded-lg h-12 px-4 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none dark:text-white" placeholder="Paste link or ID here" required />
-                </div>
-                <div class="space-y-2">
-                    <label class="text-sm font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Your Name</label>
-                    <InputText @bind-Value="joinModel.DisplayName" class="w-full bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 rounded-lg h-12 px-4 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none dark:text-white" placeholder="Enter your name" maxlength="50" required />
-                </div>
-                <label class="flex items-center gap-3 cursor-pointer group py-2">
-                    <div class="relative flex items-center">
-                        <InputCheckbox @bind-Value="joinModel.IsObserver" class="peer sr-only" />
-                        <div class="w-11 h-6 bg-slate-200 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-500"></div>
-                    </div>
-                    <span class="text-sm font-medium text-slate-600 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition-colors">Join as Observer</span>
-                </label>
-            </div>
-             <button type="submit" disabled="@(isBusy || !RendererInfo.IsInteractive)" class="mt-8 w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 rounded-lg transition-all transform active:scale-[0.98] flex items-center justify-center gap-2 shadow-lg shadow-blue-500/20 disabled:opacity-50 disabled:cursor-not-allowed">
-                @if (isBusy) { <span class="spinner-border spinner-border-sm"></span> } 
-                <span class="material-symbols-outlined">login</span>
-                Join Table
-            </button>
-        </EditForm>
-    </section>
-</div>
-
-<!-- Secondary Info -->
-<div class="mt-16 flex flex-wrap justify-center gap-8 text-slate-500 dark:text-slate-500 text-sm font-medium">
-    <div class="flex items-center gap-2">
-        <span class="material-symbols-outlined text-primary text-lg">bolt</span>
-        Instant sync
     </div>
-    <div class="flex items-center gap-2">
-        <span class="material-symbols-outlined text-primary text-lg">security</span>
-        Secure sessions
-    </div>
-</div>
-
-@if (appStats != null)
-{
-    <div class="mt-12 mb-8 flex flex-wrap justify-center gap-6 text-slate-700 dark:text-slate-300 w-full max-w-3xl">
-        <div class="flex-1 min-w-[150px] bg-white dark:bg-slate-900/40 rounded-xl shadow-xl shadow-slate-200/50 dark:shadow-none p-6 text-center border border-slate-200 dark:border-white/5">
-            <div class="text-4xl font-black text-primary mb-2">@appStats.TotalTablesCreated</div>
-            <div class="text-xs uppercase tracking-wider font-bold opacity-70 flex items-center justify-center gap-1">
-                <span class="material-symbols-outlined text-sm">table_restaurant</span> Tables Created
-            </div>
-        </div>
-        <div class="flex-1 min-w-[150px] bg-white dark:bg-slate-900/40 rounded-xl shadow-xl shadow-slate-200/50 dark:shadow-none p-6 text-center border border-slate-200 dark:border-white/5">
-            <div class="text-4xl font-black text-blue-500 mb-2">@appStats.TotalPlayersConnected</div>
-            <div class="text-xs uppercase tracking-wider font-bold opacity-70 flex items-center justify-center gap-1">
-                <span class="material-symbols-outlined text-sm">group</span> Total Players
-            </div>
-        </div>
-        <div class="flex-1 min-w-[150px] bg-white dark:bg-slate-900/40 rounded-xl shadow-xl shadow-slate-200/50 dark:shadow-none p-6 text-center border border-slate-200 dark:border-white/5">
-            <div class="text-4xl font-black text-green-500 mb-2">@appStats.MaxSimultaneousUsersAtTable</div>
-            <div class="text-xs uppercase tracking-wider font-bold opacity-70 flex items-center justify-center gap-1">
-                <span class="material-symbols-outlined text-sm">groups</span> Max Users / Table
-            </div>
-        </div>
-    </div>
-}
-
-@if (!string.IsNullOrEmpty(errorMessage))
-{
-    <div class="fixed bottom-4 right-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
-        <strong class="font-bold">Error!</strong>
-        <span class="block sm:inline">@errorMessage</span>
-        <span class="absolute top-0 bottom-0 right-0 px-4 py-3" @onclick="() => errorMessage = null">
-            <svg class="fill-current h-6 w-6 text-red-500" role="button" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><title>Close</title><path d="M14.348 14.849a1.2 1.2 0 0 1-1.697 0L10 11.819l-2.651 3.029a1.2 1.2 0 1 1-1.697-1.697l2.758-3.15-2.759-3.152a1.2 1.2 0 1 1 1.697-1.697L10 8.183l2.651-3.031a1.2 1.2 0 1 1 1.697 1.697l-2.758 3.152 2.758 3.15a1.2 1.2 0 0 1 0 1.698z"/></svg>
-        </span>
-    </div>
-}
+</main>
+<footer class="stats">
+    @if (appStats != null)
+    {
+        <span><b>@appStats.TotalTablesCreated</b> Tables Created</span>
+        <span><b>@appStats.TotalPlayersConnected</b> Total Players</span>
+        <span><b>@appStats.MaxSimultaneousUsersAtTable</b> Max Players per Table</span>
+    }
+    <a href="http://www.simonevitale.it">© 2026 simonevitale.it</a>
+</footer>
 
 @code {
-    private CreateTableRequest createModel = new();
-    private JoinTableRequest joinModel = new();
-    private string joinTableIdString = "";
+    private readonly JoinTableRequest player = new();
+    private string tableName = "";
+    private string invite = "";
+    private bool joining;
     private bool isBusy;
     private string? errorMessage;
     private AppStatsDto? appStats;
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync() => appStats = await PokerService.GetAppStatsAsync();
+
+    private static string Pressed(bool value) => value ? "true" : "false";
+
+    private void SwitchMode(bool join)
     {
-        appStats = await PokerService.GetAppStatsAsync();
+        joining = join;
+        errorMessage = null;
     }
 
-    private async Task HandleCreate()
+    private async Task EnterTable()
     {
         if (isBusy) return;
         isBusy = true;
         errorMessage = null;
         try
         {
-            var result = await PokerService.CreateTable(createModel);
-            Navigation.NavigateTo($"/table/{result.TableId}");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine(ex.Message);
-            errorMessage = "Unable to create the table. Check the names and try again.";
-        }
-        finally
-        {
-            isBusy = false;
-        }
-    }
+            Guid tableId;
+            if (joining)
+            {
+                var input = invite.Trim();
+                if (Uri.TryCreate(input, UriKind.Absolute, out var uri))
+                    input = uri.AbsolutePath.TrimEnd('/').Split('/').Last();
 
-    private async Task HandleJoin()
-    {
-        if (isBusy) return;
-        var input = joinTableIdString.Trim();
-        if (Uri.TryCreate(input, UriKind.Absolute, out var uri))
-            input = uri.AbsolutePath.TrimEnd('/').Split('/').Last();
-
-        if (!Guid.TryParse(input, out var tableId))
-        {
-            errorMessage = "Invalid table ID or invitation link.";
-            return;
+                if (!Guid.TryParse(input, out tableId))
+                {
+                    errorMessage = "Invalid table ID or invitation link.";
+                    return;
+                }
+                await PokerService.JoinTable(tableId, player);
+            }
+            else
+            {
+                var result = await PokerService.CreateTable(new CreateTableRequest
+                {
+                    TableName = tableName,
+                    ModeratorName = player.DisplayName,
+                    IsObserver = player.IsObserver
+                });
+                tableId = result.TableId;
+            }
+            Navigation.NavigateTo($"/table/{tableId}");
         }
-
-        isBusy = true;
-        errorMessage = null;
-        try
+        catch (Exception)
         {
-            var result = await PokerService.JoinTable(tableId, joinModel);
-            Navigation.NavigateTo($"/table/{result.TableId}");
-        }
-        catch (Exception ex)
-        {
-             Console.WriteLine(ex.Message);
-             errorMessage = "Unable to join. Check the invitation and try again.";
+            errorMessage = joining ? "Unable to join. Check the invitation and try again."
+                                   : "Unable to create the table. Check the names and try again.";
         }
         finally
         {

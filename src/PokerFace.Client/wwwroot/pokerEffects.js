@@ -49,7 +49,7 @@ window.pokerEffects = (() => {
         osc.stop(start + duration);
     }
 
-    function throwEmoji(layer, sender, target, emoji) {
+    function throwEmoji(layer, sender, target, emoji, soundEnabled = true) {
         if (!layer?.isConnected || layer.childElementCount >= maxProjectiles) return;
         const table = layer.parentElement;
         const from = table.querySelector(`[data-seat="${sender}"]`);
@@ -60,10 +60,14 @@ window.pokerEffects = (() => {
         const item = document.createElement('span');
         item.className = 'emoji-projectile';
         item.textContent = emoji;
-        item.style.setProperty('--start-x', from?.style.left || '50%');
-        item.style.setProperty('--start-y', from?.style.top || '50%');
-        item.style.setProperty('--end-x', to.style.left);
-        item.style.setProperty('--end-y', to.style.top);
+        const bounds = layer.getBoundingClientRect();
+        function position(point, seat) {
+            const rect = seat.getBoundingClientRect();
+            item.style.setProperty('--' + point + '-x', (rect.left - bounds.left + rect.width / 2) + 'px');
+            item.style.setProperty('--' + point + '-y', (rect.top - bounds.top + rect.height / 2) + 'px');
+        }
+        position('start', from ?? layer);
+        position('end', to);
         const timeout = setTimeout(remove, 1200);
         function remove() {
             clearTimeout(timeout);
@@ -73,6 +77,7 @@ window.pokerEffects = (() => {
         item.addEventListener('animationcancel', remove, { once: true });
         layer.appendChild(item);
 
+        if (!soundEnabled) return;
         play(ctx => {
             if (ctx.currentTime < nextWhoosh) return;
             nextWhoosh = ctx.currentTime + 0.125;

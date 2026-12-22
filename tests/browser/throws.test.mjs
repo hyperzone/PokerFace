@@ -4,17 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import postcss from 'postcss';
-import tailwind from 'tailwindcss';
 import { chromium, firefox, webkit } from 'playwright-core';
-
-// Compile the actual layout utilities locally. With no CSS the avatars overlap the controls.
-const sources = fileURLToPath(new URL('../../src/PokerFace.Client/Components/', import.meta.url));
-const { css } = await postcss([tailwind({
-    content: [join(sources, '**/*.razor')],
-    theme: { extend: { colors: { primary: '#2e4da8', 'daze-orange': '#ec5b13' } } }
-})]).process('@tailwind base; @tailwind utilities;', { from: undefined });
 
 const launchers = {
     chromium: () => chromium.launch({ chromiumSandbox: true }),
@@ -71,18 +61,6 @@ async function newPlayer(browser, errors) {
     page.on('pageerror', error => errors.push(error.message));
     page.on('crash', () => errors.push('Browser page crashed'));
     if (process.env.DEBUG_TEST) page.on('console', message => console.log(message.text()));
-    // Keep the test local even when the layouts reference CDNs.
-    await page.route('https://**', route => route.fulfill({
-        contentType: route.request().resourceType() === 'script' ? 'application/javascript' : 'text/css',
-        body: route.request().resourceType() === 'script' ? 'window.tailwind = {}' : ''
-    }));
-    await page.addInitScript(style => {
-        document.addEventListener('DOMContentLoaded', () => {
-            const node = document.createElement('style');
-            node.textContent = style;
-            document.head.appendChild(node);
-        });
-    }, css);
     await page.addInitScript(() => {
         window.audioContexts = 0;
         window.AudioContext = class extends (window.AudioContext || window.webkitAudioContext) {
@@ -113,6 +91,24 @@ async function burst(page, clicks) {
     await page.locator('.emoji-menu-enter').waitFor({ state: 'detached' });
 }
 
+async function checkLayout(page, width) {
+    await page.setViewportSize({ width, height: 800 });
+    const layout = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll('.perspective-card')];
+        const rects = cards.map(card => card.getBoundingClientRect());
+        return {
+            overflow: document.documentElement.scrollWidth > innerWidth,
+            count: cards.length,
+            fits: rects.every(r => r.left >= 0 && r.right <= innerWidth && r.width >= 44 && r.height >= 44),
+            rows: new Set(rects.map(r => r.top)).size
+        };
+    });
+    assert.equal(layout.overflow, false, 'Horizontal overflow at ' + width);
+    assert.equal(layout.count, 13);
+    assert.ok(layout.fits, 'Card size or clipping at ' + width);
+    assert.equal(layout.rows > 1, width <= 790);
+}
+
 async function playGame(t, launch) {
     const cleanup = [];
     t.after(async () => {
@@ -140,8 +136,17 @@ async function playGame(t, launch) {
     await bob.getByPlaceholder('Your Name').fill('Bob');
     await bob.getByText('Join Now').click();
     await alice.getByText('Participants (2)').waitFor();
+    await alice.getByLabel('Story title').fill('Export CSV');
     await alice.getByText('Start Round').click();
     for (const page of [alice, bob]) await page.locator('.perspective-card').first().waitFor();
+    await bob.getByRole('heading', { name: 'Export CSV' }).waitFor();
+    for (const width of [320, 390, 768, 820, 1440]) await checkLayout(bob, width);
+    await bob.getByRole('button', { name: 'Your profile and effects' }).click();
+    await bob.getByLabel('Animations').uncheck();
+    await bob.locator('.game.still').waitFor();
+    await bob.getByLabel('Animations').check();
+    await bob.keyboard.press('Escape');
+    await bob.locator('.game.still').waitFor({ state: 'detached' });
 
     await burst(alice, 1000);
     for (const page of [alice, bob]) {
@@ -166,7 +171,7 @@ async function playGame(t, launch) {
     // Exercise the receiving browser independently of the sender cooldown.
     const peak = await bob.evaluate(() => {
         const [from, to] = document.querySelectorAll('[data-seat]');
-        const layer = from.parentNode.querySelector('[aria-hidden=true]');
+        const layer = document.querySelector('.throws');
         for (let i = 0; i < 100; i++)
             pokerEffects.throwEmoji(layer, from.dataset.seat, to.dataset.seat, '⚾');
         return layer.childElementCount;
@@ -176,7 +181,7 @@ async function playGame(t, launch) {
     assert.equal(await bob.evaluate(() => window.audioContexts), 1);
 
     await bob.evaluate(() => {
-        const layer = document.querySelector('[data-seat]').parentNode.querySelector('[aria-hidden=true]');
+        const layer = document.querySelector('.throws');
         layer.appendChild = () => {
             delete layer.appendChild;
             window.failedEffect = true;
@@ -193,6 +198,9 @@ async function playGame(t, launch) {
     await alice.locator('.card-back-pattern').nth(1).waitFor();
     await alice.locator('button:has-text("Reveal Cards")').click();
     for (const page of [alice, bob]) await page.getByText('Vote Distribution').waitFor();
+    await bob.getByRole('button', { name: 'History' }).click();
+    await bob.locator('#history').getByText('Export CSV').waitFor();
+    await bob.keyboard.press('Escape');
     await alice.close();
     await bob.locator('button:has-text("New Round")').click();
     await bob.locator('.perspective-card').first().waitFor();
