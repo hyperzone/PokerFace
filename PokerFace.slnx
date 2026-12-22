@@ -4,4 +4,7 @@
     <Project Path="src/PokerFace.Client/PokerFace.Client.csproj" />
     <Project Path="src/PokerFace.Shared/PokerFace.Shared.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PokerFace.Tests/PokerFace.Tests.csproj" />
+  </Folder>
 </Solution>

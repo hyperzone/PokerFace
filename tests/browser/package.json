@@ -1,0 +1,13 @@
+{
+  "name": "pokerface-browser-tests",
+  "private": true,
+  "scripts": {
+    "browsers": "playwright-core install chromium firefox webkit --only-shell",
+    "test": "node --test throws.test.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1",
+    "postcss": "8.5.35",
+    "tailwindcss": "3.4.19"
+  }
+}

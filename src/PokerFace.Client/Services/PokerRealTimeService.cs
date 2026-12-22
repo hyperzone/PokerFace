@@ -1,111 +1,111 @@
 using Microsoft.AspNetCore.SignalR.Client;
 using PokerFace.Shared;
-using System;
-using System.Threading.Tasks;
 
 namespace PokerFace.Client.Services;
 
-public class PokerRealTimeService : IAsyncDisposable
+public class PokerRealTimeService(ILogger<PokerRealTimeService> logger) : IAsyncDisposable
 {
     private HubConnection? _hubConnection;
+    private record Membership(string HubUrl, Guid TableId, string Token);
+    private Membership? _membership;
 
-    // Store connection parameters for reconnection
-    private string? _hubUrl;
-    private Guid _tableId;
-    private Guid _participantId;
+    public event Func<Guid, string, bool, Task>? OnUserJoined;
+    public event Func<Guid, Task>? OnUserConnected;
+    public event Func<Guid, Task>? OnUserDisconnected;
+    public event Func<Guid, Task>? OnUserLeft;
+    public event Func<Guid, string, Task>? OnModeratorChanged;
+    public event Func<Guid, string, Task>? OnUserUpdated;
+    public event Func<Guid, Task>? OnUserVoted;
+    public event Func<SessionDto, Task>? OnSessionStarted;
+    public event Func<SessionDto, Task>? OnSessionEnded;
+    public event Func<Guid, Guid, string, Task>? OnEmojiThrown;
+    public event Func<Task>? OnRejoined;
+    public event Func<Task>? OnConnectionLost;
 
-    public event Action<Guid, string, bool>? OnUserJoined;
-    public event Action<Guid>? OnUserConnected;
-    public event Action<Guid>? OnUserDisconnected;
-    public event Action<Guid>? OnUserLeft;
-    public event Action<Guid, string>? OnModeratorChanged;
-    public event Action<Guid, string>? OnUserUpdated; // ParticipantId, NewDisplayName
-    public event Action<Guid>? OnUserVoted; // ParticipantId
-    public event Action<SessionDto>? OnSessionStarted;
-    public event Action<SessionDto>? OnSessionEnded;
-    public event Action<Guid, Guid, string>? OnEmojiThrown; // SenderId, TargetId, Emoji
-
-    public bool IsConnected => _hubConnection?.State == HubConnectionState.Connected;
-
-    public async Task Connect(string hubUrl, Guid tableId, Guid participantId)
+    public async Task Connect(string hubUrl, Guid tableId, string token)
     {
-        _hubUrl = hubUrl;
-        _tableId = tableId;
-        _participantId = participantId;
-
-        // Dispose existing connection if any
-        if (_hubConnection != null)
-        {
-            await _hubConnection.DisposeAsync();
-        }
-
-        _hubConnection = new HubConnectionBuilder()
+        await DisconnectAsync();
+        _membership = new Membership(hubUrl, tableId, token);
+        var connection = new HubConnectionBuilder()
             .WithUrl(hubUrl)
             .WithAutomaticReconnect()
             .Build();
+        _hubConnection = connection;
 
-        _hubConnection.On<Guid, string, bool>("UserJoined", (id, name, observer) => OnUserJoined?.Invoke(id, name, observer));
-        _hubConnection.On<Guid, string>("UserUpdated", (id, name) => OnUserUpdated?.Invoke(id, name));
-        _hubConnection.On<Guid>("UserConnected", (id) => OnUserConnected?.Invoke(id));
-        _hubConnection.On<Guid>("UserDisconnected", (id) => OnUserDisconnected?.Invoke(id));
-        _hubConnection.On<Guid>("UserLeft", (id) => OnUserLeft?.Invoke(id));
-        _hubConnection.On<Guid, string>("ModeratorChanged", (id, name) => OnModeratorChanged?.Invoke(id, name));
+        connection.On<Guid, string, bool>("UserJoined", (id, name, observer) => OnUserJoined?.Invoke(id, name, observer) ?? Task.CompletedTask);
+        connection.On<Guid, string>("UserUpdated", (id, name) => OnUserUpdated?.Invoke(id, name) ?? Task.CompletedTask);
+        connection.On<Guid>("UserConnected", id => OnUserConnected?.Invoke(id) ?? Task.CompletedTask);
+        connection.On<Guid>("UserDisconnected", id => OnUserDisconnected?.Invoke(id) ?? Task.CompletedTask);
+        connection.On<Guid>("UserLeft", id => OnUserLeft?.Invoke(id) ?? Task.CompletedTask);
+        connection.On<Guid, string>("ModeratorChanged", (id, name) => OnModeratorChanged?.Invoke(id, name) ?? Task.CompletedTask);
+        connection.On<Guid>("UserVoted", id => OnUserVoted?.Invoke(id) ?? Task.CompletedTask);
+        connection.On<SessionDto>("SessionStarted", session => OnSessionStarted?.Invoke(session) ?? Task.CompletedTask);
+        connection.On<SessionDto>("SessionEnded", session => OnSessionEnded?.Invoke(session) ?? Task.CompletedTask);
+        connection.On<Guid, Guid, string>("EmojiThrown", (sender, target, emoji) => OnEmojiThrown?.Invoke(sender, target, emoji) ?? Task.CompletedTask);
 
-        _hubConnection.On<Guid>("UserVoted", (id) => OnUserVoted?.Invoke(id));
-        _hubConnection.On<SessionDto>("SessionStarted", (session) => OnSessionStarted?.Invoke(session));
-        _hubConnection.On<SessionDto>("SessionEnded", (session) => OnSessionEnded?.Invoke(session));
-        _hubConnection.On<Guid, Guid, string>("EmojiThrown", (sender, target, emoji) => OnEmojiThrown?.Invoke(sender, target, emoji));
-
-        // Re-join the SignalR group after automatic reconnection
-        _hubConnection.Reconnected += async (connectionId) =>
+        connection.Reconnected += async _ =>
         {
-            await _hubConnection.InvokeAsync("JoinTableGroup", _tableId, _participantId);
+            if (_hubConnection != connection) return;
+            try
+            {
+                await connection.InvokeAsync("JoinTableGroup", tableId, token);
+                if (OnRejoined != null) await OnRejoined();
+            }
+            catch (Exception ex)
+            {
+                await ReportConnectionLost(connection, ex);
+            }
         };
-
-        await _hubConnection.StartAsync();
-        await _hubConnection.InvokeAsync("JoinTableGroup", tableId, participantId);
+        connection.Closed += ex => ReportConnectionLost(connection, ex);
+        await connection.StartAsync();
+        await connection.InvokeAsync("JoinTableGroup", tableId, token);
     }
 
-    /// <summary>
-    /// Disconnects the hub connection immediately.
-    /// Called by CircuitHandler when the Blazor circuit goes down (browser closed/tab closed).
-    /// This triggers PokerHub.OnDisconnectedAsync so the 3-second removal timer starts right away.
-    /// </summary>
+    private async Task ReportConnectionLost(HubConnection? connection, Exception? ex)
+    {
+        if (_hubConnection != connection || _membership == null) return;
+        logger.LogWarning(ex, "Lost the connection to the poker table");
+        if (OnConnectionLost != null) await OnConnectionLost();
+    }
+
     public async Task DisconnectAsync()
     {
-        if (_hubConnection is not null)
-        {
-            await _hubConnection.DisposeAsync();
-            _hubConnection = null;
-        }
+        var connection = Interlocked.Exchange(ref _hubConnection, null);
+        if (connection != null) await connection.DisposeAsync();
     }
 
-    /// <summary>
-    /// Reconnects to the hub after a circuit reconnection.
-    /// Called by CircuitHandler when the Blazor circuit comes back up.
-    /// </summary>
     public async Task ReconnectAsync()
     {
-        if (_hubUrl != null)
+        if (_membership is not { } member) return;
+        try
         {
-            await Connect(_hubUrl, _tableId, _participantId);
+            await Connect(member.HubUrl, member.TableId, member.Token);
+            if (OnRejoined != null) await OnRejoined();
+        }
+        catch (Exception ex)
+        {
+            await ReportConnectionLost(_hubConnection, ex);
         }
     }
 
     public async Task ThrowEmoji(Guid targetId, string emoji)
     {
-        if (_hubConnection is not null && IsConnected)
+        if (_hubConnection is not { State: HubConnectionState.Connected } connection) return;
+        try
         {
-            await _hubConnection.InvokeAsync("ThrowEmoji", targetId, emoji);
+            await connection.InvokeAsync("ThrowEmoji", targetId, emoji);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or
+            IOException or HttpRequestException or Microsoft.AspNetCore.SignalR.HubException ||
+            connection.State != HubConnectionState.Connected)
+        {
+            logger.LogDebug(ex, "Dropped a throw during a connection interruption");
         }
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (_hubConnection is not null)
-        {
-            await _hubConnection.DisposeAsync();
-            _hubConnection = null;
-        }
+        _membership = null;
+        await DisconnectAsync();
     }
 }

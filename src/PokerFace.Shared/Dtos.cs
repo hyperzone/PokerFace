@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel.DataAnnotations;
 using System.Collections.Generic;
 
 namespace PokerFace.Shared;
@@ -45,7 +46,9 @@ public class VoteDto
 
 public class CreateTableRequest
 {
+    [Required, StringLength(100)]
     public string TableName { get; set; } = string.Empty;
+    [Required, StringLength(50)]
     public string ModeratorName { get; set; } = string.Empty;
     public bool IsObserver { get; set; }
 }
@@ -61,6 +64,7 @@ public class CreateTableResponse
 
 public class JoinTableRequest
 {
+    [Required, StringLength(50)]
     public string DisplayName { get; set; } = string.Empty;
     public bool IsObserver { get; set; }
 }
@@ -76,16 +80,19 @@ public class JoinTableResponse
 
 public class StartSessionRequest
 {
+    [StringLength(500)]
     public string? Topic { get; set; }
 }
 
 public class UpdateParticipantRequest
 {
+    [Required, StringLength(50)]
     public string DisplayName { get; set; } = string.Empty;
 }
 
 public class VoteRequest
 {
+    [Required]
     public string Value { get; set; } = string.Empty;
 }
 

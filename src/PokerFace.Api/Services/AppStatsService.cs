@@ -1,50 +1,28 @@
-using System;
-using System.IO;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
 using PokerFace.Api.Models;
 
 namespace PokerFace.Api.Services;
 
 public class AppStatsService
 {
+    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
     private readonly string _filePath;
-    private AppStats _stats = new();
-    private readonly object _lock = new object();
+    private readonly AppStats _stats = new();
+    private readonly Lock _lock = new();
+    private readonly ILogger<AppStatsService> _logger;
 
-    public AppStatsService(IWebHostEnvironment env)
+    public AppStatsService(IWebHostEnvironment env, ILogger<AppStatsService> logger)
     {
+        _logger = logger;
         _filePath = Path.Combine(env.ContentRootPath, "App_Data", "stats.json");
-        LoadStats();
-    }
-
-    private void LoadStats()
-    {
-        lock (_lock)
+        try
         {
-            var directory = Path.GetDirectoryName(_filePath);
-            if (directory != null && !Directory.Exists(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-
             if (File.Exists(_filePath))
-            {
-                try
-                {
-                    var json = File.ReadAllText(_filePath);
-                    _stats = JsonSerializer.Deserialize<AppStats>(json) ?? new AppStats();
-                }
-                catch
-                {
-                    _stats = new AppStats();
-                }
-            }
-            else
-            {
-                _stats = new AppStats();
-                SaveStats();
-            }
+                _stats = JsonSerializer.Deserialize<AppStats>(File.ReadAllText(_filePath)) ?? new();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            logger.LogWarning(ex, "Unable to read table statistics");
         }
     }
 
@@ -52,42 +30,35 @@ public class AppStatsService
     {
         try
         {
-            var json = JsonSerializer.Serialize(_stats, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(_filePath, json);
+            Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
+            var temp = _filePath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(_stats, Options));
+            File.Move(temp, _filePath, overwrite: true);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Console.WriteLine($"[AppStatsService] Errore durante il salvataggio delle statistiche: {ex.Message}");
-        }
-    }
-
-    public void IncrementTotalTables()
-    {
-        lock (_lock)
-        {
-            _stats.TotalTablesCreated++;
-            SaveStats();
+            _logger.LogWarning(ex, "Unable to persist table statistics");
         }
     }
 
-    public void IncrementTotalPlayers()
+    public void RecordJoin(int playerCount, bool createdTable = false)
     {
         lock (_lock)
         {
+            if (createdTable) _stats.TotalTablesCreated++;
             _stats.TotalPlayersConnected++;
+            _stats.MaxSimultaneousUsersAtTable = Math.Max(playerCount, _stats.MaxSimultaneousUsersAtTable);
             SaveStats();
         }
     }
 
-    public void UpdateMaxSimultaneousUsers(int currentUsersCount)
+    public void UpdateMaxSimultaneousUsers(int playerCount)
     {
         lock (_lock)
         {
-            if (currentUsersCount > _stats.MaxSimultaneousUsersAtTable)
-            {
-                _stats.MaxSimultaneousUsersAtTable = currentUsersCount;
-                SaveStats();
-            }
+            if (playerCount <= _stats.MaxSimultaneousUsersAtTable) return;
+            _stats.MaxSimultaneousUsersAtTable = playerCount;
+            SaveStats();
         }
     }
 

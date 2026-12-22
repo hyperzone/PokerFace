@@ -6,95 +6,13 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JSRuntime
 @inject IConfiguration Configuration
+@inject ILogger<Table> Logger
 @implements IAsyncDisposable
 @rendermode InteractiveServer
 
 <PageTitle>PokerPlanning.it | @(table?.TableName ?? "Table")</PageTitle>
 
-<script>
-    window.pokerSound = {
-        playDing: function() {
-            try {
-                const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                if (ctx.state === 'suspended') ctx.resume();
-                
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                
-                osc.type = 'sine';
-                // Higher frequency for a cleaner "din"
-                osc.frequency.setValueAtTime(987.77, ctx.currentTime); // B5 note
-                
-                // Envelope for percussive "din" sound
-                gain.gain.setValueAtTime(0, ctx.currentTime);
-                gain.gain.linearRampToValueAtTime(0.1, ctx.currentTime + 0.01); // Fast attack
-                gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.8); // Long decay
-                
-                osc.start(ctx.currentTime);
-                osc.stop(ctx.currentTime + 0.9);
-                
-                setTimeout(() => { ctx.close(); }, 1000);
-            } catch(e) { console.error(e); }
-        },
-        playWhoosh: function() {
-            try {
-                const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                if (ctx.state === 'suspended') ctx.resume();
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.type = 'triangle';
-                osc.frequency.setValueAtTime(800, ctx.currentTime);
-                osc.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.7);
-                gain.gain.setValueAtTime(0, ctx.currentTime);
-                gain.gain.linearRampToValueAtTime(0.05, ctx.currentTime + 0.1);
-                gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.8);
-                osc.start(ctx.currentTime);
-                osc.stop(ctx.currentTime + 1.0);
-                setTimeout(() => ctx.close(), 1100);
-            } catch(e) {}
-        },
-        playTrumpet: function() {
-            try {
-                const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                if (ctx.state === 'suspended') ctx.resume();
-                const playNote = (freq, start, duration) => {
-                    const osc = ctx.createOscillator();
-                    const gain = ctx.createGain();
-                    const filter = ctx.createBiquadFilter();
-                    osc.type = 'sawtooth';
-                    osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
-                    
-                    filter.type = 'lowpass';
-                    filter.frequency.setValueAtTime(200, ctx.currentTime + start);
-                    filter.frequency.exponentialRampToValueAtTime(2000, ctx.currentTime + start + 0.1);
-
-                    gain.gain.setValueAtTime(0, ctx.currentTime + start);
-                    gain.gain.linearRampToValueAtTime(0.1, ctx.currentTime + start + 0.05);
-                    gain.gain.linearRampToValueAtTime(0, ctx.currentTime + start + duration);
-                    
-                    osc.connect(filter);
-                    filter.connect(gain);
-                    gain.connect(ctx.destination);
-                    
-                    osc.start(ctx.currentTime + start);
-                    osc.stop(ctx.currentTime + start + duration);
-                }
-                // Short fanfare blast (G4, G4, C5)
-                playNote(392, 0, 0.2); 
-                playNote(392, 0.25, 0.3); 
-                playNote(523.25, 0.6, 0.8); 
-                setTimeout(() => ctx.close(), 2000);
-            } catch(e) {}
-        }
-    };
-</script>
-
-<NavigationLock OnBeforeInternalNavigation="ConfirmInternalNavigation" ConfirmExternalNavigation="true" />
+<NavigationLock OnBeforeInternalNavigation="ConfirmInternalNavigation" ConfirmExternalNavigation="@(me != null)" />
 
 @if (needsToJoin)
 {
@@ -110,7 +28,7 @@
             <EditForm Model="@joinModel" OnValidSubmit="HandleJoin" class="space-y-6">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Display Name</label>
-                    <InputText @bind-Value="joinModel.DisplayName" class="w-full rounded-lg border-gray-300 focus:border-primary focus:ring-primary shadow-sm" placeholder="Your Name" required />
+                    <InputText @bind-Value="joinModel.DisplayName" class="w-full rounded-lg border-gray-300 focus:border-primary focus:ring-primary shadow-sm" placeholder="Your Name" maxlength="50" required />
                 </div>
                 
                 <div class="flex items-center">
@@ -118,7 +36,7 @@
                     <label for="joinObserver" class="ml-2 block text-sm text-gray-900">Join as Observer</label>
                 </div>
                 
-                <button type="submit" disabled="@isBusy" class="w-full flex justify-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-bold text-white bg-primary hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-colors disabled:opacity-50">
+                <button type="submit" disabled="@(isBusy || !RendererInfo.IsInteractive)" class="w-full flex justify-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-bold text-white bg-primary hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-colors disabled:opacity-50">
                      @if (isBusy) { <span>Joining...</span> } else { <span>Join Now</span> }
                 </button>
             </EditForm>
@@ -147,6 +65,10 @@ else if (table == null)
 }
 else
 {
+    @if (errorMessage != null)
+    {
+        <div role="alert" class="bg-red-50 text-red-700 p-3">@errorMessage</div>
+    }
     <!-- BEGIN: MainHeader -->
     <header class="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between z-10 shadow-sm relative">
         <div class="flex items-center space-x-6">
@@ -237,11 +159,11 @@ else
             </div>
             
             <div class="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-2">
-                 @if (table?.PreviousSessions.Count == 0)
+                 @if (table.PreviousSessions.Count == 0)
                  {
                      <div class="p-4 text-center text-gray-400 text-sm">No previous rounds.</div>
                  }
-                 @foreach (var s in table?.PreviousSessions ?? new())
+                 @foreach (var s in table.PreviousSessions)
                  {
                      <div @key="s.Id" class="p-3 bg-white border border-gray-100 flex items-center justify-between hover:bg-gray-50 transition-colors rounded-lg shadow-sm">
                         <div class="flex flex-col">
@@ -295,7 +217,7 @@ else
                                     <div class="pointer-events-auto flex justify-center">
                                         <button class="px-8 py-3 text-lg font-bold text-primary bg-white border-2 border-primary rounded-full hover:bg-blue-50 shadow-lg transition-all transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2" 
                                                 disabled="@(isCountingDown || isProcessingAction)" 
-                                                @onclick="StartNewSession">
+                                                @onclick="StartSession">
                                             <span class="material-symbols-outlined">refresh</span>
                                             New Round
                                         </button>
@@ -324,24 +246,20 @@ else
                     </div>
                 </div>
 
-                <!-- Active Emoji Animations -->
-                @foreach (var anim in activeAnimations)
-                {
-                    <div @key="anim.Id" class="emoji-projectile" style="--start-x: @(anim.StartX.ToString("F2", System.Globalization.CultureInfo.InvariantCulture))%; --start-y: @(anim.StartY.ToString("F2", System.Globalization.CultureInfo.InvariantCulture))%; --end-x: @(anim.EndX.ToString("F2", System.Globalization.CultureInfo.InvariantCulture))%; --end-y: @(anim.EndY.ToString("F2", System.Globalization.CultureInfo.InvariantCulture))%;">
-                        @anim.Emoji
-                    </div>
-                }
+                <div @ref="emojiLayer" class="absolute inset-0 pointer-events-none" aria-hidden="true"></div>
 
                 <!-- Players around the table -->
-                @foreach (var (participant, index) in table.Participants.Where(p => !p.IsObserver).Select((p, i) => (p, i)))
+                @{ var seated = table.Participants.Where(p => !p.IsObserver).ToList(); }
+                @for (var index = 0; index < seated.Count; index++)
                 {
-                   var position = GetSeatingPosition(index, table.Participants.Count(p => !p.IsObserver));
+                   var participant = seated[index];
+                   var position = GetSeatingPosition(index, seated.Count);
                    var isMe = participant.Id == me?.Id;
                    var hasVoted = participant.HasVoted;
                    var isRevealed = session?.IsActive == false && session.EndedAt.HasValue;
                    var voteValue = session?.Votes.FirstOrDefault(v => v.ParticipantId == participant.Id)?.Value;
 
-                   <div @key="participant.Id" class="absolute flex flex-col items-center transition-all duration-500 ease-out" style="@position">
+                   <div @key="participant.Id" data-seat="@participant.Id" class="absolute flex flex-col items-center transition-all duration-500 ease-out" style="@position">
                         
                         <!-- Avatar -->
                         <div class="relative cursor-pointer group" @onclick="() => ToggleEmojiMenu(participant.Id)" @onclick:stopPropagation="true">
@@ -356,7 +274,7 @@ else
                             @if (emojiMenuTargetId == participant.Id)
                             {
                                 <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-4 bg-white dark:bg-slate-800 rounded-full shadow-2xl border border-gray-100 dark:border-white/10 p-1.5 flex gap-1 z-[100] emoji-menu-enter">
-                                    @foreach (var emoji in new[] { "✈️", "🏀", "⚾", "🤘" })
+                                    @foreach (var emoji in EmojiThrows.Allowed)
                                     {
                                         <button class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors text-xl" @onclick="() => ThrowEmoji(participant.Id, emoji)" @onclick:stopPropagation="true">
                                             @emoji
@@ -372,7 +290,7 @@ else
                         <!-- Card (if voted or revealed) -->
                         @if (isRevealed && voteValue != null)
                         {
-                             <div class="mt-2 text-center transform @GetCardRotation(index)">
+                             <div class="mt-2 text-center transform rotate-0">
                                  <div class="w-10 h-14 md:w-12 md:h-16 bg-white border-2 border-primary rounded-md shadow-md flex items-center justify-center text-xl font-bold text-primary">
                                       @if (voteValue == "coffee")
                                       {
@@ -474,7 +392,7 @@ else
                                 @(isSelected 
                                     ? "bg-primary border-2 border-primary text-white ring-4 ring-primary/20 -translate-y-4 shadow-xl scale-110" 
                                     : "bg-white border-2 border-gray-200 text-primary hover:border-primary hover:text-white hover:bg-primary hover:shadow-lg")"
-                                @onclick="() => CastVote(val)">
+                                disabled="@isVoting" @onclick="() => CastVote(val)">
                             @if (val == "coffee")
                             {
                                 <span class="material-symbols-outlined text-2xl md:text-3xl">local_cafe</span>
@@ -499,7 +417,7 @@ else
             <h3 class="text-lg font-bold text-gray-900 mb-4">Change Name</h3>
             <input type="text" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all mb-4" 
                    @bind="renameValue" @bind:event="oninput" 
-                   placeholder="Enter new name" 
+                   placeholder="Enter new name" maxlength="50"
                    @onkeydown="@(e => e.Key == "Enter" ? SubmitRename() : Task.CompletedTask)" />
             
             <div class="flex justify-end gap-2">
@@ -508,506 +426,4 @@ else
             </div>
         </div>
     </div>
-}
-
-@code {
-    [Parameter] public Guid TableId { get; set; }
-
-    private bool needsToJoin;
-    private bool isLoading = true;
-    private JoinTableRequest joinModel = new();
-    private bool isBusy;
-    private string? errorMessage;
-
-    private TableDto? table;
-    private SessionDto? session;
-    private ParticipantDto? me;
-    private bool isModerator;
-    private bool isObserver;
-    private string? myVote;
-    private string newTopic = "";
-    private bool isProcessingAction;
-    
-    // Countdown State
-    private bool isCountingDown;
-    private int countdownValue;
-    private string countdownLabel = "";
-    
-    // Emoji Animation state
-    private Guid? emojiMenuTargetId;
-    private List<EmojiAnimation> activeAnimations = new();
-
-    public class EmojiAnimation {
-        public Guid Id { get; set; } = Guid.NewGuid();
-        public string Emoji { get; set; } = "";
-        public double StartX { get; set; }
-        public double StartY { get; set; }
-        public double EndX { get; set; }
-        public double EndY { get; set; }
-    }
-
-    // Sound Loop State
-    private System.Threading.CancellationTokenSource? soundCts;
-    private bool allVotedSoundTriggered;
-
-    private string InviteLink => Navigation.Uri;
-
-    protected override async Task OnInitializedAsync()
-    {
-        await PokerService.CleanupTables();
-
-        try
-        {
-            var t = await PokerService.GetTable(TableId);
-            if (t == null)
-            {
-                Navigation.NavigateTo("/");
-                return;
-            }
-        }
-        catch
-        {
-            Navigation.NavigateTo("/");
-            return;
-        }
-
-        if (PokerService.CurrentTableId != TableId || PokerService.ParticipantToken == null)
-        {
-            needsToJoin = true;
-            isLoading = false;
-        }
-        else
-        {
-            await LoadTable();
-        }
-    }
-
-    private async Task HandleJoin()
-    {
-        isBusy = true;
-        errorMessage = null;
-        try 
-        {
-            await PokerService.JoinTable(TableId, joinModel);
-            needsToJoin = false;
-            isLoading = true;
-            await LoadTable();
-        }
-        catch (Exception ex)
-        {
-            // If the table was destroyed or not found, go back to home
-            Navigation.NavigateTo("/");
-        }
-        finally
-        {
-            isBusy = false;
-        }
-    }
-
-    private async Task LoadTable()
-    {
-        try 
-        {
-            table = await PokerService.GetTable(TableId);
-            if (table != null) 
-            {
-                session = table.CurrentSession;
-                me = table.Participants.FirstOrDefault(p => p.Id == PokerService.CurrentParticipantId);
-                isModerator = PokerService.IsModerator;
-                isObserver = me?.IsObserver ?? true;
-                
-                // Connect SignalR
-                var apiBaseUrl = Configuration["ApiBaseUrl"] ?? "https://localhost:5001/";
-                var hubUrl = new Uri(new Uri(apiBaseUrl), "pokerhub").ToString();
-
-                // Setup Handlers BEFORE connecting
-                RealTime.OnUserJoined -= HandleUserJoined;
-                RealTime.OnUserJoined += HandleUserJoined;
-                RealTime.OnUserUpdated -= HandleUserUpdated;
-                RealTime.OnUserUpdated += HandleUserUpdated;
-                RealTime.OnUserVoted -= HandleUserVoted;
-                RealTime.OnUserVoted += HandleUserVoted;
-                RealTime.OnSessionStarted -= HandleSessionStarted;
-                RealTime.OnSessionStarted += HandleSessionStarted;
-                RealTime.OnSessionEnded -= HandleSessionEnded;
-                RealTime.OnSessionEnded += HandleSessionEnded;
-                RealTime.OnUserConnected -= HandleUserConnected;
-                RealTime.OnUserConnected += HandleUserConnected;
-                RealTime.OnUserDisconnected -= HandleUserDisconnected;
-                RealTime.OnUserDisconnected += HandleUserDisconnected;
-                RealTime.OnUserLeft -= HandleUserLeft;
-                RealTime.OnUserLeft += HandleUserLeft;
-                RealTime.OnModeratorChanged -= HandleModeratorChanged;
-                RealTime.OnModeratorChanged += HandleModeratorChanged;
-                RealTime.OnEmojiThrown -= HandleEmojiThrown;
-                RealTime.OnEmojiThrown += HandleEmojiThrown;
-
-                await RealTime.Connect(hubUrl, TableId, me?.Id ?? Guid.Empty);
-                
-                try { await JSRuntime.InvokeVoidAsync("preventExit", true); } catch { }
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error: {ex.Message}");
-            Navigation.NavigateTo("/");
-        }
-        finally
-        {
-            if (table == null) Navigation.NavigateTo("/");
-            isLoading = false;
-        }
-    }
-
-    private async void HandleUserJoined(Guid id, string name, bool isObserver)
-    {
-        await InvokeAsync(() => 
-        {
-            if (table != null && !table.Participants.Any(p => p.Id == id)) {
-                table.Participants.Add(new ParticipantDto { Id = id, DisplayName = name, IsConnected = true, IsObserver = isObserver });
-                StateHasChanged();
-                CheckAllVoted();
-            }
-        });
-    }
-
-    private async void HandleUserUpdated(Guid id, string name)
-    {
-        await InvokeAsync(() => 
-        {
-            var p = table?.Participants.FirstOrDefault(x => x.Id == id);
-            if (p != null) 
-            {
-                p.DisplayName = name;
-                if (p.Id == me?.Id) me.DisplayName = name;
-                StateHasChanged();
-            }
-        });
-    }
-
-    private async void HandleUserVoted(Guid id)
-    {
-        await InvokeAsync(() =>
-        {
-            var p = table?.Participants.FirstOrDefault(x => x.Id == id);
-            if (p != null) p.HasVoted = true;
-            StateHasChanged();
-            CheckAllVoted();
-        });
-    }
-
-    private void CheckAllVoted()
-    {
-        if (session == null || !session.IsActive || allVotedSoundTriggered || table == null) return;
-
-        var voters = table.Participants.Where(p => !p.IsObserver).ToList();
-        if (voters.Count > 0 && voters.All(p => p.HasVoted))
-        {
-            allVotedSoundTriggered = true;
-            StartBeepLoop();
-        }
-    }
-
-    private void StartBeepLoop()
-    {
-        soundCts?.Cancel();
-        soundCts = new System.Threading.CancellationTokenSource();
-        var token = soundCts.Token;
-
-        _ = Task.Run(async () =>
-        {
-            while (!token.IsCancellationRequested)
-            {
-                await JSRuntime.InvokeVoidAsync("window.pokerSound.playDing");
-                await Task.Delay(2000, token);
-            }
-        }, token);
-    }
-
-    private void StopBeepLoop()
-    {
-        soundCts?.Cancel();
-        soundCts?.Dispose();
-        soundCts = null;
-        allVotedSoundTriggered = false;
-    }
-
-    private async void HandleSessionStarted(SessionDto s)
-    {
-        await InvokeAsync(async () =>
-        {
-            await RunCountdown("Voting starting...", () => 
-            {
-                StopBeepLoop();
-                session = s;
-                myVote = null;
-                if (table != null) foreach(var p in table.Participants) p.HasVoted = false;
-            });
-        });
-    }
-
-    private async void HandleSessionEnded(SessionDto s)
-    {
-        await InvokeAsync(async () =>
-        {
-            await RunCountdown("Revealing votes...", () => 
-            {
-                StopBeepLoop();
-                session = s;
-
-                // Test for Unanimity (if more than 1 vote and all same)
-                if (s.Votes.Count > 1 && s.Votes.Select(v => v.Value).Distinct().Count() == 1)
-                {
-                    _ = JSRuntime.InvokeVoidAsync("window.pokerSound.playTrumpet");
-                }
-
-                if (table != null && !table.PreviousSessions.Any(ps => ps.Id == s.Id))
-                {
-                    table.PreviousSessions.Insert(0, s);
-                }
-            });
-        });
-    }
-
-    private async void HandleUserConnected(Guid id)
-    {
-        await InvokeAsync(() =>
-        {
-            var p = table?.Participants.FirstOrDefault(x => x.Id == id);
-            if (p != null) p.IsConnected = true;
-            StateHasChanged();
-        });
-    }
-
-    private async void HandleUserDisconnected(Guid id)
-    {
-        await InvokeAsync(() =>
-        {
-            var p = table?.Participants.FirstOrDefault(x => x.Id == id);
-            if (p != null) p.IsConnected = false;
-            StateHasChanged();
-        });
-    }
-
-    private async void HandleUserLeft(Guid id)
-    {
-        await InvokeAsync(() =>
-        {
-            if (table != null)
-            {
-                var p = table.Participants.FirstOrDefault(x => x.Id == id);
-                if (p != null) 
-                {
-                    table.Participants.Remove(p);
-                    StateHasChanged();
-                }
-                if (id == me?.Id) Navigation.NavigateTo("/");
-            }
-        });
-    }
-
-    private async void HandleModeratorChanged(Guid id, string name)
-    {
-        await InvokeAsync(() =>
-        {
-            if (table == null) return;
-            foreach (var p in table.Participants) p.IsModerator = false;
-            var newMod = table.Participants.FirstOrDefault(x => x.Id == id);
-            if (newMod != null) newMod.IsModerator = true;
-            if (me?.Id == id)
-            {
-                isModerator = true;
-                PokerService.SetTokens(PokerService.ParticipantToken!, PokerService.ParticipantToken, TableId, me.Id); 
-            }
-            else
-            {
-                isModerator = false;
-            }
-            StateHasChanged();
-        });
-    }
-
-    private async void HandleEmojiThrown(Guid senderId, Guid targetId, string emoji)
-    {
-        await InvokeAsync(async () =>
-        {
-            await JSRuntime.InvokeVoidAsync("window.pokerSound.playWhoosh");
-            var senderPos = GetSeatingCoordinates(senderId);
-            var targetPos = GetSeatingCoordinates(targetId);
-
-            var anim = new EmojiAnimation
-            {
-                Emoji = emoji,
-                StartX = senderPos.x,
-                StartY = senderPos.y,
-                EndX = targetPos.x,
-                EndY = targetPos.y
-            };
-
-            activeAnimations.Add(anim);
-            StateHasChanged();
-
-            await Task.Delay(1000);
-            activeAnimations.Remove(anim);
-            StateHasChanged();
-        });
-    }
-
-    private void ToggleEmojiMenu(Guid targetId)
-    {
-        if (targetId == me?.Id) return;
-        if (emojiMenuTargetId == targetId) emojiMenuTargetId = null;
-        else emojiMenuTargetId = targetId;
-    }
-
-    private async Task ThrowEmoji(Guid targetId, string emoji)
-    {
-        emojiMenuTargetId = null;
-        await RealTime.ThrowEmoji(targetId, emoji);
-    }
-
-    private (double x, double y) GetSeatingCoordinates(Guid participantId)
-    {
-        if (table == null) return (50, 50);
-        var voters = table.Participants.Where(p => !p.IsObserver).ToList();
-        var index = voters.FindIndex(p => p.Id == participantId);
-        if (index == -1) return (50, 50);
-
-        int totalCount = voters.Count;
-        double angleStep = 2 * Math.PI / totalCount;
-        double startAngle = -Math.PI / 2;
-        double currentAngle = startAngle + (index * angleStep);
-        double rX = 52; double rY = 52; 
-        double x = 50 + (rX * Math.Cos(currentAngle));
-        double y = 50 + (rY * Math.Sin(currentAngle));
-        return (x, y);
-    }
-
-    private async Task RunCountdown(string label, Action onComplete)
-    {
-        isCountingDown = true;
-        countdownLabel = label;
-        countdownValue = 3;
-        StateHasChanged();
-
-        while (countdownValue > 0)
-        {
-            await Task.Delay(1000);
-            countdownValue--;
-            StateHasChanged();
-        }
-
-        isCountingDown = false;
-        onComplete?.Invoke();
-        StateHasChanged();
-    }
-
-    private async Task StartSession()
-    {
-        if (isCountingDown || isProcessingAction) return;
-        isProcessingAction = true;
-        try { await PokerService.StartSession(TableId, newTopic); newTopic = ""; }
-        catch (Exception ex) { Console.WriteLine($"Start session error: {ex.Message}"); }
-        finally { isProcessingAction = false; }
-    }
-    
-    private async Task StartNewSession() => await StartSession();
-    
-    private async Task EndSession()
-    {
-        if (isCountingDown || isProcessingAction) return;
-        isProcessingAction = true;
-        try { await PokerService.EndSession(TableId); }
-        catch (Exception ex) { Console.WriteLine($"End session error: {ex.Message}"); }
-        finally { isProcessingAction = false; }
-    }
-    
-    private async Task CastVote(string value)
-    {
-        if (isCountingDown) return;
-        myVote = value;
-        try { await PokerService.Vote(TableId, value); }
-        catch (Exception ex) { Console.WriteLine($"Vote error: {ex.Message}"); }
-    }
-    
-    private bool linkCopied;
-    private async Task CopyLink()
-    {
-        await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", InviteLink);
-        linkCopied = true; StateHasChanged();
-        await Task.Delay(2000);
-        linkCopied = false; StateHasChanged();
-    }
-    
-    private string GetAverageVote() => GetAverageVote(session);
-    private string GetAverageVote(SessionDto? s)
-    {
-        if (s == null || !s.Votes.Any()) return "-";
-        var numericVotes = s.Votes.Select(v => v.Value).Where(v => double.TryParse(v, out _)).Select(double.Parse).ToList();
-        return numericVotes.Any() ? Math.Round(numericVotes.Average(), 1).ToString("0.#") : "-";
-    }
-
-    private Dictionary<string, int> GetVoteDistribution()
-    {
-        if (session == null) return new();
-        return session.Votes.GroupBy(v => v.Value ?? "?").ToDictionary(g => g.Key, g => g.Count())
-            .OrderBy(x => Array.IndexOf(VoteValues.UpdateAll, x.Key)).ThenBy(x => x.Key).ToDictionary(x => x.Key, x => x.Value);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        try { await JSRuntime.InvokeVoidAsync("preventExit", false); } catch { }
-        RealTime.OnUserJoined -= HandleUserJoined;
-        RealTime.OnUserUpdated -= HandleUserUpdated;
-        RealTime.OnUserVoted -= HandleUserVoted;
-        RealTime.OnSessionStarted -= HandleSessionStarted;
-        RealTime.OnSessionEnded -= HandleSessionEnded;
-        RealTime.OnUserConnected -= HandleUserConnected;
-        RealTime.OnUserDisconnected -= HandleUserDisconnected;
-        RealTime.OnUserLeft -= HandleUserLeft;
-        RealTime.OnModeratorChanged -= HandleModeratorChanged;
-        RealTime.OnEmojiThrown -= HandleEmojiThrown;
-        StopBeepLoop();
-        await RealTime.DisposeAsync();
-    }
-
-    private string GetAvatarColor(Guid participantId)
-    {
-        var colors = new[] { "bg-red-500", "bg-orange-500", "bg-amber-500", "bg-emerald-500", "bg-teal-500", "bg-cyan-500", "bg-indigo-500", "bg-violet-500", "bg-fuchsia-500", "bg-pink-500", "bg-rose-500", "bg-slate-500" };
-        var index = table?.Participants.FindIndex(p => p.Id == participantId) ?? 0;
-        return colors[Math.Max(0, index) % colors.Length];
-    }
-
-    private string GetSeatingPosition(int index, int totalCount)
-    {
-         if (totalCount == 0) return "";
-         double angleStep = 2 * Math.PI / totalCount;
-         double startAngle = -Math.PI / 2;
-         double currentAngle = startAngle + (index * angleStep);
-         double rX = 52; double rY = 52; 
-         double x = 50 + (rX * Math.Cos(currentAngle));
-         double y = 50 + (rY * Math.Sin(currentAngle));
-         return $"left: {x.ToString(System.Globalization.CultureInfo.InvariantCulture)}%; top: {y.ToString(System.Globalization.CultureInfo.InvariantCulture)}%; transform: translate(-50%, -50%);";
-    }
-
-    private string GetCardRotation(int index) => "rotate-0";
-    private bool showRenameModal;
-    private string renameValue = "";
-    private void OpenRenameModal() { renameValue = me?.DisplayName ?? ""; showRenameModal = true; }
-    private void CloseRenameModal() => showRenameModal = false;
-    private async Task SubmitRename()
-    {
-        if (string.IsNullOrWhiteSpace(renameValue)) return;
-        try { await PokerService.UpdateParticipant(TableId, renameValue); showRenameModal = false; }
-        catch (Exception ex) { Console.WriteLine($"Rename failed: {ex.Message}"); }
-    }
-
-    private async Task ConfirmInternalNavigation(LocationChangingContext context)
-    {
-        if (!needsToJoin && !isLoading)
-        {
-            if (!(await JSRuntime.InvokeAsync<bool>("confirm", "Are you sure to exit from table?")))
-                context.PreventNavigation();
-        }
-    }
 }

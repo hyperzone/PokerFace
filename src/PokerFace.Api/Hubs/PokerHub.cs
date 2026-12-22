@@ -1,78 +1,58 @@
 using Microsoft.AspNetCore.SignalR;
 using PokerFace.Api.Services;
-using System;
-using System.Threading.Tasks;
 
 namespace PokerFace.Api.Hubs;
 
-public class PokerHub : Hub
+public class PokerHub(ITableService tables) : Hub
 {
-    private readonly ITableService _tableService;
-
-    public PokerHub(ITableService tableService)
+    private sealed record Membership(Guid TableId, Guid ParticipantId)
     {
-        _tableService = tableService;
+        public string Group => TableId.ToString();
     }
 
-    // Clients join groups based on their TableId to receive updates
-    public async Task JoinTableGroup(Guid tableId, Guid participantId)
+    private Membership? Member => Context.Items.TryGetValue(nameof(Membership), out var value)
+        ? value as Membership : null;
+
+    public async Task JoinTableGroup(Guid tableId, string participantToken)
     {
-        await Groups.AddToGroupAsync(Context.ConnectionId, tableId.ToString());
-        
-        // Track connection
-        Context.Items["TableId"] = tableId;
-        Context.Items["ParticipantId"] = participantId;
-        
-        _tableService.UpdateParticipantConnection(tableId, participantId, Context.ConnectionId, true);
-        
-        // Notify others to update "Connected" status dot
-        await Clients.Group(tableId.ToString()).SendAsync("UserConnected", participantId);
+        if (Member != null) throw new HubException("Already joined a table.");
+
+        var id = tables.Connect(tableId, participantToken, Context.ConnectionId)
+            ?? throw new HubException("Invalid table or participant.");
+        var member = new Membership(tableId, id);
+        Context.Items[nameof(Membership)] = member;
+        await Groups.AddToGroupAsync(Context.ConnectionId, member.Group);
+        await Clients.Group(member.Group).SendAsync("UserConnected", id);
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        if (Context.Items.TryGetValue("TableId", out var tableIdObj) && tableIdObj is Guid tableId &&
-            Context.Items.TryGetValue("ParticipantId", out var participantIdObj) && participantIdObj is Guid participantId)
+        if (Member is { } member && tables.Disconnect(member.TableId, member.ParticipantId, Context.ConnectionId))
         {
-            // Mark as disconnected immediately
-            _tableService.UpdateParticipantConnection(tableId, participantId, Context.ConnectionId, false);
-            await Clients.Group(tableId.ToString()).SendAsync("UserDisconnected", participantId);
+            var group = Clients.Group(member.Group);
+            await group.SendAsync("UserDisconnected", member.ParticipantId);
+            await Task.Delay(TimeSpan.FromSeconds(3));
 
-            // Wait 3 seconds to see if they reconnect
-            // Note: This holds the Hub context/thread. In high scale this is bad, 
-            // but for this app it's a simple way to implement the requirement.
-            await Task.Delay(3000);
-
-            // Check if still disconnected
-            var p = _tableService.GetParticipant(tableId, participantId);
-            if (p != null && !p.IsConnected)
+            // Only the connection that started this timer may remove the participant.
+            if (tables.RemoveDisconnected(member.TableId, member.ParticipantId, Context.ConnectionId, out var moderator))
             {
-                // Remove them
-                if (_tableService.RemoveParticipant(tableId, participantId, out var newModeratorId))
-                {
-                    await Clients.Group(tableId.ToString()).SendAsync("UserLeft", participantId);
-                    
-                    if (newModeratorId.HasValue)
-                    {
-                        var newMod = _tableService.GetParticipant(tableId, newModeratorId.Value);
-                        if (newMod != null)
-                        {
-                            await Clients.Group(tableId.ToString()).SendAsync("ModeratorChanged", newModeratorId.Value, newMod.DisplayName);
-                        }
-                    }
-                }
+                await group.SendAsync("UserLeft", member.ParticipantId);
+                if (moderator != null)
+                    await group.SendAsync("ModeratorChanged", moderator.Id, moderator.DisplayName);
             }
         }
-        
+
         await base.OnDisconnectedAsync(exception);
     }
 
-    public async Task ThrowEmoji(Guid targetId, string emoji)
+    public Task ThrowEmoji(Guid targetId, string emoji)
     {
-        if (Context.Items.TryGetValue("TableId", out var tableIdObj) && tableIdObj is Guid tableId &&
-            Context.Items.TryGetValue("ParticipantId", out var senderIdObj) && senderIdObj is Guid senderId)
+        if (Member is { } member &&
+            tables.TryThrowEmoji(member.TableId, member.ParticipantId, Context.ConnectionId, targetId, emoji))
         {
-            await Clients.Group(tableId.ToString()).SendAsync("EmojiThrown", senderId, targetId, emoji);
+            return Clients.Group(member.Group).SendAsync("EmojiThrown", member.ParticipantId, targetId, emoji);
         }
+
+        return Task.CompletedTask;
     }
 }

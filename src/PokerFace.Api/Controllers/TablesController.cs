@@ -24,7 +24,6 @@ public class TablesController : ControllerBase
     [HttpPost("cleanup")]
     public IActionResult CleanupTables()
     {
-        Console.WriteLine("[TablesController] Ricevuta richiesta POST /api/tables/cleanup");
         _tableService.CleanupEmptyTables();
         return Ok();
     }
@@ -37,15 +36,13 @@ public class TablesController : ControllerBase
     }
 
     [HttpGet("{tableId:guid}")]
-    public ActionResult<TableDto> GetTable(Guid tableId)
+    public ActionResult<TableDto> GetTable(Guid tableId, [FromHeader(Name = "X-Participant-Token")] string? token)
     {
+        if (token == null || !_tableService.ValidateParticipant(tableId, token, out _)) return Unauthorized();
         var table = _tableService.GetTable(tableId);
         if (table == null) return NotFound();
 
-        // Check if requester is moderator to reveal votes? 
-        // For now, adhere to "reveal" flag in logic (only if session ended). 
-        // The service logic handles hiding votes if session is active.
-        return Ok(_tableService.MapToDto(table, false)); 
+        return Ok(table);
     }
 
     [HttpPost("{tableId:guid}/participants")]
@@ -54,10 +51,10 @@ public class TablesController : ControllerBase
         try
         {
             var result = _tableService.JoinTable(tableId, request);
-            
+
             // Notify group
             await _hubContext.Clients.Group(tableId.ToString()).SendAsync("UserJoined", result.ParticipantId, request.DisplayName, request.IsObserver);
-            
+
             return CreatedAtAction(nameof(GetTable), new { tableId = tableId }, result);
         }
         catch (System.Collections.Generic.KeyNotFoundException)
@@ -69,15 +66,15 @@ public class TablesController : ControllerBase
     [HttpPut("{tableId:guid}/participants/me")]
     public async Task<IActionResult> UpdateParticipant(Guid tableId, [FromBody] UpdateParticipantRequest request, [FromHeader(Name = "X-Participant-Token")] string token)
     {
-        if (!_tableService.ValidateParticipant(tableId, token, out var participant)) return Unauthorized();
+        if (!_tableService.ValidateParticipant(tableId, token, out var participantId)) return Unauthorized();
 
         try
         {
-            _tableService.UpdateParticipant(tableId, participant.Id, request.DisplayName);
-            
+            _tableService.UpdateParticipant(tableId, participantId, request.DisplayName);
+
             // Notify group about name change
-            await _hubContext.Clients.Group(tableId.ToString()).SendAsync("UserUpdated", participant.Id, request.DisplayName);
-            
+            await _hubContext.Clients.Group(tableId.ToString()).SendAsync("UserUpdated", participantId, request.DisplayName);
+
             return Ok();
         }
         catch (System.Collections.Generic.KeyNotFoundException)
@@ -89,15 +86,15 @@ public class TablesController : ControllerBase
     [HttpPost("{tableId:guid}/sessions")]
     public async Task<ActionResult<SessionDto>> StartSession(Guid tableId, [FromBody] StartSessionRequest request, [FromHeader(Name = "X-Participant-Token")] string token)
     {
-        if (!_tableService.ValidateModerator(tableId, token)) return Forbid();
+        if (!_tableService.ValidateModerator(tableId, token)) return StatusCode(StatusCodes.Status403Forbidden);
 
         try
         {
             var session = _tableService.StartSession(tableId, request.Topic);
-            
+
             // Notify group
             await _hubContext.Clients.Group(tableId.ToString()).SendAsync("SessionStarted", session);
-            
+
             return CreatedAtAction(nameof(GetSession), new { tableId = tableId }, session);
         }
         catch (InvalidOperationException ex)
@@ -111,30 +108,32 @@ public class TablesController : ControllerBase
     }
 
     [HttpGet("{tableId:guid}/sessions/current")]
-    public ActionResult<SessionDto> GetSession(Guid tableId)
+    public ActionResult<SessionDto> GetSession(Guid tableId, [FromHeader(Name = "X-Participant-Token")] string? token)
     {
+        if (token == null || !_tableService.ValidateParticipant(tableId, token, out _)) return Unauthorized();
         var table = _tableService.GetTable(tableId);
         if (table == null) return NotFound();
-        if (table.CurrentSession == null) return NotFound("No active session");
-        
-        // Service handles hiding votes
-        return Ok(_tableService.MapToDto(table, false).CurrentSession); 
+        if (table.CurrentSession?.IsActive != true) return NotFound("No active session");
+
+        return Ok(table.CurrentSession);
     }
 
     [HttpPost("{tableId:guid}/sessions/current/votes")]
     public async Task<IActionResult> Vote(Guid tableId, [FromBody] VoteRequest request, [FromHeader(Name = "X-Participant-Token")] string token)
     {
-        if (!_tableService.ValidateParticipant(tableId, token, out var participant)) return Unauthorized();
-        if (participant.IsObserver) return BadRequest("Observers cannot vote");
+        if (!_tableService.ValidateParticipant(tableId, token, out var participantId)) return Unauthorized();
 
         try
         {
-            _tableService.Vote(tableId, participant.Id, request.Value);
-            
-            // Notify group (Identity hidden? No, just "X voted")
-            await _hubContext.Clients.Group(tableId.ToString()).SendAsync("UserVoted", participant.Id);
-            
+            _tableService.Vote(tableId, participantId, request.Value);
+
+            await _hubContext.Clients.Group(tableId.ToString()).SendAsync("UserVoted", participantId);
+
             return Ok();
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
         }
         catch (InvalidOperationException ex)
         {
@@ -145,15 +144,15 @@ public class TablesController : ControllerBase
     [HttpPut("{tableId:guid}/sessions/current/end")]
     public async Task<ActionResult<SessionDto>> EndSession(Guid tableId, [FromHeader(Name = "X-Participant-Token")] string token)
     {
-        if (!_tableService.ValidateModerator(tableId, token)) return Forbid();
+        if (!_tableService.ValidateModerator(tableId, token)) return StatusCode(StatusCodes.Status403Forbidden);
 
         try
         {
             var session = _tableService.EndSession(tableId);
-            
+
             // Notify group with results
             await _hubContext.Clients.Group(tableId.ToString()).SendAsync("SessionEnded", session);
-            
+
             return Ok(session);
         }
         catch (InvalidOperationException ex)

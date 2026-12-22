@@ -13,7 +13,7 @@ public class Table
     public List<Participant> Participants { get; set; } = new();
     public List<Session> Sessions { get; set; } = new();
     
-    public Session? CurrentSession => Sessions.Find(s => s.IsActive);
+    public Session? CurrentSession => Sessions.LastOrDefault() is { IsActive: true } current ? current : null;
     public bool IsDeleted { get; set; }
 }
 
@@ -24,8 +24,8 @@ public class Participant
     public bool IsModerator { get; set; }
     public bool IsObserver { get; set; }
     public string Token { get; set; } = ""; // Secret (Identity)
-    public DateTime LastHeartbeat { get; set; } = DateTime.UtcNow;
     public string? ConnectionId { get; set; }
+    public long? LastThrowTimestamp { get; set; }
     public DateTime? DisconnectedAt { get; set; }
 }
 
@@ -44,6 +44,7 @@ public class Session
 public class Vote
 {
     public Guid ParticipantId { get; set; }
+    public string ParticipantName { get; set; } = string.Empty;
     public string Value { get; set; } = string.Empty;
     public DateTime Timestamp { get; set; } = DateTime.UtcNow;
 }

@@ -2,7 +2,7 @@
 
 API Backend per Planning Poker - Stima collaborativa dei task in stile planningpokeronline.
 
-**Base URL:** `http://localhost:5198/api`
+**Base URL:** `http://localhost:5000/api`
 
 ---
 
@@ -82,7 +82,7 @@ Content-Type: application/json
 }
 ```
 
-> **Nota:** Salva entrambi i token! Il `moderatorToken` è necessario per gestire il tavolo, il `participantToken` per le azioni utente.
+> Il moderatore può usare il proprio `participantToken` anche per aprire e chiudere i round. Il `moderatorToken` iniziale viene revocato quando il ruolo passa a un altro partecipante.
 
 ---
 
@@ -158,28 +158,9 @@ X-Participant-Token: Vq3p5Zfyq8yPCHqb9Kdz1yGxoDrvDrYEF4a5m_MsMLc
 
 ---
 
-### Chiudi Tavolo
+### Chiusura del tavolo
 
-Chiude il tavolo e disconnette tutti i partecipanti.
-
-**Endpoint:** `DELETE /api/tables/{tableId}`
-
-**Autenticazione:** `X-Participant-Token` (moderatore)
-
-**Path Parameters:**
-
-| Parametro | Tipo | Descrizione |
-|-----------|------|-------------|
-| `tableId` | GUID | ID del tavolo |
-
-**Esempio Request:**
-
-```http
-DELETE /api/tables/81e51a01-b4f3-446f-9b47-e43feccf978d
-X-Participant-Token: 9OfXmlDOF6VBlmUiDYbECcJhJfW_p7HCfFMGGeHuraM
-```
-
-**Response:** `204 No Content`
+Il server rimuove il tavolo dopo la disconnessione e la rimozione dell'ultimo partecipante.
 
 ---
 
@@ -244,65 +225,17 @@ Content-Type: application/json
 
 ---
 
-### Heartbeat (Keep-Alive)
+### Modifica del nome
 
-Mantiene attiva la connessione dell'utente e recupera lo stato aggiornato del tavolo.
+Inviare `PUT /api/tables/{tableId}/participants/me` con l'header `X-Participant-Token` e un corpo JSON come `{"displayName":"Anna"}`. Il nome deve contenere almeno un carattere diverso dallo spazio e può essere lungo fino a 50 caratteri. Il server risponde con `200 OK` e invia `UserUpdated` al gruppo.
 
-**Endpoint:** `POST /api/tables/{tableId}/participants/heartbeat`
+### Connessione SignalR
 
-**Autenticazione:** `X-Participant-Token` (partecipante)
+Aprire una connessione a `/pokerhub` e chiamare `JoinTableGroup(tableId, participantToken)`. Usare `participantToken` ottenuto alla creazione o `token` restituito dall'ingresso. Il GUID pubblico del partecipante da solo non consente l'accesso. Ogni connessione può iscriversi una volta.
 
-**Frequenza Consigliata:** Ogni 30 secondi
+Per lanciare un oggetto, chiamare `ThrowEmoji(targetId, emoji)`. I valori ammessi sono ✈️, 🏀, ⚾ e 🤘. Il server accetta al massimo un lancio ogni 125 ms per mittente, verso un altro giocatore connesso e seduto allo stesso tavolo. I lanci validi generano `EmojiThrown(senderId, targetId, emoji)`. Gli altri vengono ignorati.
 
-**Timeout:** Un utente viene considerato disconnesso dopo 1 minuto senza heartbeat.
-
-**Esempio Request:**
-
-```http
-POST /api/tables/81e51a01-b4f3-446f-9b47-e43feccf978d/participants/heartbeat
-X-Participant-Token: Vq3p5Zfyq8yPCHqb9Kdz1yGxoDrvDrYEF4a5m_MsMLc
-```
-
-**Esempio Response (200 OK):**
-
-```json
-{
-  "success": true,
-  "serverTime": "2024-01-15T10:35:00Z",
-  "tableState": {
-    "tableId": "81e51a01-b4f3-446f-9b47-e43feccf978d",
-    "tableName": "Sprint Planning Q1",
-    "isClosed": false,
-    "createdAt": "2024-01-15T10:30:00Z",
-    "participants": [...],
-    "currentSession": {...},
-    "totalSessions": 1
-  }
-}
-```
-
-> **Nota:** Il heartbeat restituisce lo stato completo del tavolo, utile per il polling.
-
----
-
-### Esci dal Tavolo
-
-Permette all'utente di lasciare volontariamente il tavolo.
-
-**Endpoint:** `DELETE /api/tables/{tableId}/participants/me`
-
-**Autenticazione:** `X-Participant-Token` (partecipante)
-
-**Esempio Request:**
-
-```http
-DELETE /api/tables/81e51a01-b4f3-446f-9b47-e43feccf978d/participants/me
-X-Participant-Token: Vq3p5Zfyq8yPCHqb9Kdz1yGxoDrvDrYEF4a5m_MsMLc
-```
-
-**Response:** `204 No Content`
-
-> **Nota:** Se tutti i partecipanti escono, il tavolo viene chiuso automaticamente.
+Alla chiusura della connessione il gruppo riceve `UserDisconnected`. Dopo tre secondi senza riconnessione il server invia `UserLeft` ed eventualmente `ModeratorChanged`. Alla riconnessione occorre iscriversi nuovamente e rileggere il tavolo.
 
 ---
 
@@ -338,7 +271,7 @@ X-Participant-Token: 9OfXmlDOF6VBlmUiDYbECcJhJfW_p7HCfFMGGeHuraM
 
 ```json
 {
-  "sessionId": "009eba4d-4876-4f83-8dbd-c9172950c9bf",
+  "id": "009eba4d-4876-4f83-8dbd-c9172950c9bf",
   "sessionNumber": 1,
   "topic": "User Story #123 - Implementare login OAuth",
   "startedAt": "2024-01-15T10:32:00Z"
@@ -389,13 +322,7 @@ X-Participant-Token: Vq3p5Zfyq8yPCHqb9Kdz1yGxoDrvDrYEF4a5m_MsMLc
 }
 ```
 
-**Response (404 Not Found) se nessuna sessione attiva:**
-
-```json
-{
-  "error": "No active session"
-}
-```
+Se manca una sessione attiva, il server risponde con `404 Not Found`. Lo stato del tavolo continua a mostrare l'ultimo round concluso.
 
 ---
 
@@ -418,10 +345,10 @@ X-Participant-Token: 9OfXmlDOF6VBlmUiDYbECcJhJfW_p7HCfFMGGeHuraM
 
 ```json
 {
-  "sessionId": "009eba4d-4876-4f83-8dbd-c9172950c9bf",
+  "id": "009eba4d-4876-4f83-8dbd-c9172950c9bf",
   "sessionNumber": 1,
   "endedAt": "2024-01-15T10:40:00Z",
-  "results": [
+  "votes": [
     {
       "participantId": "4c3584c3-eb30-47b4-b484-a0b68220d2b7",
       "participantName": "Scrum Master",
@@ -470,25 +397,7 @@ X-Participant-Token: Vq3p5Zfyq8yPCHqb9Kdz1yGxoDrvDrYEF4a5m_MsMLc
 }
 ```
 
-**Esempio Response (201 Created):**
-
-```json
-{
-  "success": true,
-  "voteId": "5939407d-958c-465c-93ea-c220e80bd9de",
-  "value": "5",
-  "castAt": "2024-01-15T10:35:00Z"
-}
-```
-
-**Response (400 Bad Request) per valore non valido:**
-
-```json
-{
-  "error": "Invalid vote value",
-  "validValues": ["0", "1", "2", "3", "5", "8", "13", "21", "34", "55", "89", "?", "coffee"]
-}
-```
+Un voto valido riceve `200 OK` senza corpo. Un valore fuori dal mazzo, il voto di un osservatore o l'assenza di un round attivo producono `400 Bad Request`.
 
 > **Nota:** Se l'utente ha già votato, il voto viene aggiornato con il nuovo valore.
 
@@ -535,12 +444,12 @@ X-Participant-Token: Vq3p5Zfyq8yPCHqb9Kdz1yGxoDrvDrYEF4a5m_MsMLc
 1. Moderatore crea tavolo          → POST /api/tables
 2. Moderatore condivide tableId    → (fuori dall'API)
 3. Partecipanti si uniscono        → POST /api/tables/{id}/participants
-4. Tutti inviano heartbeat         → POST /api/tables/{id}/participants/heartbeat (ogni 30s)
+4. Tutti si collegano a /pokerhub  → JoinTableGroup(tableId, participantToken)
 5. Moderatore avvia sessione       → POST /api/tables/{id}/sessions
 6. Partecipanti votano             → POST /api/tables/{id}/sessions/current/votes
 7. Moderatore termina sessione     → PUT /api/tables/{id}/sessions/current/end
 8. (Ripetere dal punto 5 per altri task)
-9. Moderatore chiude tavolo        → DELETE /api/tables/{id}
+9. I giocatori escono              → Chiusura delle connessioni SignalR
 ```
 
 ---
@@ -553,12 +462,6 @@ X-Participant-Token: Vq3p5Zfyq8yPCHqb9Kdz1yGxoDrvDrYEF4a5m_MsMLc
 - **Osservatore** (`isObserver: true`): Può vedere tutto ma NON può votare
 
 Il ruolo viene scelto al momento del join e non può essere modificato.
-
-### Keep-Alive e Disconnessione
-
-- Inviare heartbeat ogni **30 secondi**
-- Un utente viene disconnesso dopo **1 minuto** senza heartbeat
-- Se tutti gli utenti si disconnettono, il tavolo viene chiuso automaticamente
 
 ### Sicurezza Token
 

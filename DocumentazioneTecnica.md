@@ -1,84 +1,78 @@
-# Documentazione Tecnica - PokerFace (Poker Planning App)
+# PokerFace · Planning Poker
 
-## Panoramica dell'Architettura
-Il progetto è suddiviso in tre moduli principali che collaborano per offrire un'esperienza real-time:
-1. **PokerFace.Api**: Il Backend sviluppato in ASP.NET Core, che si compone di un layer Controller RESTful e un layer SignalR Hub per la sincronizzazione istantanea.
-2. **PokerFace.Client**: Applicazione Frontend nativa basata su Blazor, responsabile della renderizzazione dell'interfaccia, della gestione dello stato utente e dell'aggancio WebSocket (SignalR).
-3. **PokerFace.Shared**: Libreria condivisa che definisce i modelli di trasferimento dati (DTO), garantendo il disaccoppiamento ma limitando la duplicazione del codice.
+## Avvio locale
 
-Di seguito vengono analizzati nel dettaglio i componenti principali e il funzionamento dei vari metodi.
+Serve l'SDK .NET 10. Dalla radice del repository eseguire i due comandi in terminali separati.
 
----
+```sh
+dotnet run --project src/PokerFace.Api --launch-profile http
+dotnet run --project src/PokerFace.Client --launch-profile http
+```
 
-## 1. Backend (PokerFace.Api)
+Aprire [il client](http://localhost:7000) e creare un tavolo. Per simulare un secondo giocatore aprire il link del tavolo in un'altra finestra. Il profilo HTTP usa l'API sulla porta 5000. In sviluppo è disponibile anche [Swagger](http://localhost:5000/swagger).
 
-### 1.1 `TableService` (e `ITableService`)
-Questa classe è il cuore della logica di business e funge da *In-Memory Data Store* (tramite l'uso di una `ConcurrentDictionary<Guid, Table>`). Non utilizzando un database relazionale, tutte le informazioni vengono processate rapidamente in RAM.
+Il profilo HTTPS usa le porte 5001 e 7001 e richiede un certificato locale attendibile. In altri ambienti impostare `ApiBaseUrl` nel client. Distribuire insieme client e API. Il metodo SignalR `JoinTableGroup` riceve ora il token del partecipante come secondo parametro. Anche le richieste di lettura dello stato del tavolo e del round richiedono il token.
 
-**Metodi esposti per il business:**
-- **`CreateTable(CreateTableRequest request)`**: Inizializza un nuovo tavolo generando due stringhe token crittografiche: un token per l'accesso generale, e un `ModeratorToken` per garantire permessi speciali al creatore della stanza. Restituisce il DTO con le credenziali del tavolo.
-- **`GetTable(Guid tableId)`**: Effettua l'accesso concorrenziale per recuperare il riferimento a un tavolo specifico.
-- **`JoinTable(Guid tableId, JoinTableRequest request)`**: Inserisce un nuovo utente (`Participant`) tra gli array al tavolo. Crea per lui un token univoco di sessione, a patto che il tavolo non sia segnato come `IsDeleted`.
-- **`ValidateParticipant(Guid tableId, string token, out Participant participant)`**: È il metodo delegato all'autorizzazione utente. Consente alle richieste API di identificarsi ricevendo un token in input, valutandolo associato ad uno specifico partecipante e aggiornando contestualmente l'informazione di `LastHeartbeat` per indicare che l'utente è "vivo" (online).
-- **`ValidateModerator(Guid tableId, string token)`**: Accerta che il chiamante stia godendo dei diritti da moderatore. Controlla sia il token di moderazione globale del tavolo, che i permessi specifici del partecipante.
-- **`StartSession(Guid tableId, string? topic)`**: Consente ad un moderatore di creare un nuovo round di votazione (Session). Genera l'id della sessione, le assegna un punteggio numerico incrementale temporale, bloccando ulteriori partenze finché questa non verrà chiusa.
-- **`Vote(Guid tableId, Guid participantId, string value)`**: Permette ad un utente di votare. Estrae la sessione marcata come attiva dal tavolo. Se un utente ha già votato, sovrascrive il suo voto col nuovo, altrimenti aggiunge il nuovo record di voto all'array.
-- **`EndSession(Guid tableId)`**: Imposta `IsActive = false` alla sessione corrente e appone una `EndedAt` date. È da questo switch che dipende la logica visiva di rivelamento carte sul client: i DTO smetteranno di mascherare i voti al momento del read.
-- **`UpdateParticipantConnection`**: Usato per mappare e collegare lo stato del WebSocket SignalR di un utente sul suo modello di backend (impostando `DisconnectedAt` e rimuovendolo qualora ritorni).
-- **`RemoveParticipant`**: Effettua l'effettiva rimozione di un utente del tavolo. Se questo era l'unico moderatore, ha una logica interna per passare il testimone assegnando in modo pseudocasuale il ruolo (`IsModerator`) a un utente rimanente.
-- **`CleanupEmptyTables()`**: Metodo di Garbage Collection interno al programma. Scansiona parallelamente i tavoli e spazza via dalla memoria le stanze dove i partecipanti risiedono in uno stato disconnesso prolungato o pari a 0.
+## Test
 
-### 1.2 `TablesController` (Controller REST)
-È il punto di ingresso HTTP del Backend. Convalida gli header e dialoga con il `TableService`.
+### .NET e componenti Blazor
 
-**Metodi implementanti:**
-- **`CreateTable / JoinTable / GetTable`**: Si comportano come da Proxy diretti chiamando il service ritornandone le Response avvolte in formato JSON (es: `CreatedAtAction`, `Ok`). In aggiunta, gli snippet legati agli inserimenti attivano lo push verso il Socket (es: `_hubContext.Clients.Group...` inviando l'evento `UserJoined`).
-- **`UpdateParticipant / Vote / StartSession / EndSession`**: Espongono logica di modifica che richiede autorizzazione. Per tutti questi endpoint l'attributo header HTTP `[FromHeader(Name = "X-Participant-Token")]` viene estratto e iniettato ai metodi `Validate*` del server come meccanismo di verifica di identità sicura e stateless per permettere di invocare le modifiche. Se il controllo fallisce, restituiscono `401 Unauthorized` o `403 Forbid`.
-- **`CleanupTables`**: Endpoint POST esposto come webhook per pulizia controllata a distanza della dictionary nel Service.
+```sh
+dotnet test PokerFace.slnx
+dotnet test PokerFace.slnx -c Release --collect:"XPlat Code Coverage"
+```
 
-### 1.3 `PokerHub` (SignalR)
-Si occupa della messaggistica fluida push server-to-client in protocollo WebSocket. L'hub non detiene uno state HTTP session di per sé, ma usa il costrutto nativo `Groups` di ASP.NET.
+I test in `tests/PokerFace.Tests` usano una cartella temporanea per le statistiche. I test API e SignalR verificano le autorizzazioni, il voto, le operazioni concorrenti, il passaggio della moderazione e la riconnessione. Un orologio controllato dai test permette di verificare con precisione il limite dei lanci.
 
-**Metodi principali e Override:**
-- **`JoinTableGroup(Guid tableId, Guid participantId)`**: Inscrive forzatamente l'id della connessione dell'utente in un `Group` identificato dal guid del Tavolo (come in una 'stanza'). Salva nello scope della singola connessione dictionary interna i due item `TableId` e `ParticipantId`. Fatto ciò, genera in output sul gruppo condiviso in broadcast l'avvenuta connessione.
-- **`OnDisconnectedAsync(Exception? exception)`**: Metodo override preconfigurato che il framework SignalR esegue istantaneamente al kill del browser client. L'applicazione sfrutta il passaggio locale per disconnettere virtualmente il partecipante. Avvia in modo asincrono un tempo d'attesa (3 secondi tramite `Task.Delay`); se una successiva riconnessione non corregge lo stato dell'utente ricollegandolo, viene richiamata l'infrastruttura di espulsione del tavolo, e la stanza notificata dei cambiamenti.
+`FrontendTests.cs` usa bUnit per renderizzare Home e Table e Kestrel su una porta locale temporanea per le connessioni SignalR reali. I test coprono creazione e ingresso, correzione di dati errati, osservatori, cambio del nome, appunti non accessibili, lanci, errori JavaScript, voti rifiutati, cambio del voto, media, storico e rientro dopo una disconnessione.
 
----
+Il rapporto Cobertura misura le righe .NET eseguite, compreso il codice dei componenti Razor. Le prove JavaScript nei browser si eseguono separatamente.
 
-## 2. Frontend (PokerFace.Client)
+### Prove nei browser
 
-### 2.1 `PokerService`
-Classe Singleton / Servizio registrato su Blazor che astrae la classe nativa `HttpClient` incapsulando la state-machine dell'utente nel client. Mantiene in locale le chiavi di autenticazione in real-time.
+Servono Node.js 22, npm e i binari Debug. Dalla radice del progetto eseguire i comandi seguenti. Il comando `browsers` scarica le versioni di Chromium, Firefox e WebKit usate da Playwright.
 
-**Metodi principali:**
-- **`SetTokens(...)`**: Imposta ed incapsula lo stato di autorizzazione in read-only props una volta generate (Token utente, moderatore, e Guid attuali).
-- **`CreateTable / JoinTable / GetTable`**: Raccoglie i model format dal client, esegue le richieste standard (POST e GET), ed in caso operazione completata ripopola i model richiamando automaticamente `SetTokens`.
-- **Chiamate di business (es: `Vote`, `StartSession`, `EndSession`, `UpdateParticipant`)**: Usano un `HttpRequestMessage` Custom per inserire in maniera dinamica nei payload delle richieste la collection di header desiderata al Controller API (ossia iniettando `"X-Participant-Token"`).
+```sh
+dotnet build PokerFace.slnx
+npm --prefix tests/browser ci
+npm --prefix tests/browser run browsers
+npm --prefix tests/browser test
+```
 
-### 2.2 `PokerRealTimeService`
-Wrapper dedicato per gestire l'agile connettività di Blazor all'`HubConnection` della SDK SignalR, senza far sporcare il View layer dell'interfaccia UI con costrutti del Socket. Mette a disposizione i delegati / eventi `.NET event Action` standard per l'aggancio da altri componenti.
+Per selezionare un sottoinsieme o aggiungere Chrome ed Edge installati sul computer, impostare `BROWSERS`. Esempi per macOS e Linux.
 
-**Metodi implementati:**
-- **`Connect(string hubUrl, Guid tableId, Guid participantId)`**: Costruisce assieme i parametri (Url e credenziali), chiude selettivamente le connettività in sospeso instanziando un nuovo `HubConnectionBuilder()`. Configura un pool di mapping per dirigere i Socket Event verso Delegate Classici C# (es. `_hubConnection.On<...>("UserVoted", ...)` --> `OnUserVoted?.Invoke(...)`).
-- **Configurazione di Fault-Tolerance**: Instanzia una procedura anonima sull'evento nativo `Reconnected` che in caso di cadute temporanee e rimonta di connessione, re-inoltri automaticamente l'ingresso al `JoinTableGroup` verso i server, garantendo il rientro silente nella stanza nascondendo le cadute minori al DOM e l'integrità strutturale all'utente.
-- **`DisconnectAsync` / `ReconnectAsync`**: Permettono procedure life-cycle custom o salvataggi di pulizia controllata del circuit di host da Blazor.
+```sh
+BROWSERS=firefox,webkit npm --prefix tests/browser test
+BROWSERS=chrome,msedge npm --prefix tests/browser test
+```
 
-### 2.3 `Table.razor` (UI Component / Page)
-Il punto di incontro reattivo, basato su `@rendermode InteractiveServer`. Implementa sia rendering visuale via states interni che interazione utente asincrona iterando la pipeline degli handlers.
+`EDGE_EXECUTABLE` permette di indicare il percorso dell'eseguibile di Edge. Il profilo di prova Firefox usa una cartella temporanea anche per i dati dell'applicazione, in modo da evitare [problemi di accesso al profilo su macOS](https://bugzilla.mozilla.org/show_bug.cgi?id=2060476). Il target `webkit` avvia il motore distribuito con Playwright. La verifica in Safari per macOS è una prova separata.
 
-**Componentistica e Metodi principali:**
-- **`OnInitializedAsync()`**: Eseguito durante l'innesco in memoria. Verifica la presenza di token di appartenenza al tavolo (`PokerService.CurrentTableId`). In caso vi siano già, prosegue al restore (`LoadTable`), altrimenti predispone la booleana a renderizzare lo schema d'ingresso per presentare il proprio DisplayName per un `HandleJoin`.
-- **`LoadTable()`**: Scarica una REST Snapshot veritiera dei model della partita e prosegue. Esegue i link degli `Action delegate` del SignalR per iniettare l'Update asincrono nel componente (`RealTime.OnUserVoted -= ... ; RealTime.OnUserVoted += HandleUserVoted;`). Al termine del mapping, apre il canale Web Socket effettivo lanciando asincronamente `RealTime.Connect()`.
-- **Callbacks SignalR (es: `HandleSessionStarted`, `HandleUserVoted`, `HandleUserDisconnected`)**: Quando il controller richiama i push via Socket, questi trigger asincroni (spesso wrappati e passati al dispatcher con `InvokeAsync` per integrarsi in Blazor) cambiano le property della classe (`session = s;`, `table.Participants..IsConnected = false;`), e forzano Blazor ad un re-Render della UI chiamando esplicitamente `StateHasChanged()`; questo aziona l'immediato cambio per l'utente, come girare la carta o disattivare il dot di connessione.
-- **`RunCountdown()`**: Orchestratore temporaneo UI basato sulla macchina a stati per mostrare i label transitori. Crea una stringa timer interattiva in loop di delay (`Task.Delay(1000)`) rendendo il re-flusso reattivo in attesa visuale per 3 secondi completandolo visualmente sull'utente finale prima di passare all'evento finale collegato (svelare le carte).
-- **Bottoni Azioni Utente (`CastVote`, `StartSession`, `EndSession`)**: Non azionano lo stato locale per renderizzare (le carte girano unicamente quando arriva l'ok globale dal server verso il client). Funzionano triggerando istantaneamente le chiamate dirette al backend in ottica "fire-and-forget", attendendo l'OK dalla risorsa REST che farà auto-richiamare dai server il Socket, riallineando simultaneamente l'UI su ogni Browser aperto ad un dato tavolo.
+Per ogni browser, `tests/browser/throws.test.mjs` avvia due giocatori isolati e due server su porte locali dinamiche. Genera gli stili Tailwind dai componenti Razor, senza dipendere dai CDN. Per visualizzare i log di avvio e della partita impostare `DEBUG_TEST=1`.
 
-### 2.4 Rendering Visivo e Animazioni (UI/UX)
-L'interfaccia utente del tavolo da poker fa un uso intensivo di classi di utility Tailwind CSS e calcoli matematici a runtime per simulare un'esperienza di gioco reale.
+La prova verifica che dopo 1.000 clic ravvicinati i giocatori conservino un solo contesto audio ciascuno. Riapre il menu per 12 lanci, alterna i quattro oggetti e controlla ogni ricezione. Simula inoltre 100 animazioni sul ricevente, verifica il limite di 12 elementi e attende la loro rimozione. Dopo un errore JavaScript simulato il test richiede che riescano un nuovo lancio, i voti, la rivelazione delle carte e l'avvio del round successivo da parte del nuovo moderatore.
 
-- **Generazione del Tavolo**: Il tavolo centrale è renderizzato stilizzandolo con sfumature (es: un gradiente custom `poker-table-gradient`) e bordi fortemente arrotondati (`rounded-[100px] md:rounded-[200px]`) forzato in un rapporto fisso (`aspect-[2/1]`) per emulare perfettamente la forma di un tavolo ellittico da poker.
-- **Seduta Equidistante dei Giocatori (`GetSeatingPosition`)**: Il posizionamento dinamico dei partecipanti (esclusi gli observer) attorno al tavolo aggira il normale DOM flow HTML ed è calcolato runtime in C# tramite coordinate css assolute (`left` e `top`). Il metodo C# sfrutta le formule della trigonometria (`Math.Cos` per le X e `Math.Sin` per le Y) per distribuire uniformemente un numero `N` di giocatori lungo il perimetro di un'ellisse virtuale. Calcolando lo step angolare rispetto al totale (`2 * Math.PI / totalCount`), ogni partecipante riceve le coordinate percentuali esatte per centrandosi poi grazie a `transform: translate(-50%, -50%)`.
-- **Animazioni e Feedback Carte**: Quando un utente conferma il proprio voto, l'interfaccia reagisce rimpiazzando in SVG il segnaposto vuoto del giocatore con il retro stilizzato di una carta da poker. A quel div viene incollata dinamicamente la keyframe class `animate-bounce` di Tailwind: questo genera un effetto per il quale la carta "saltella" di continuo in loop sull'UI, garantendo un'immediata notifica visiva passiva che l'utente ha preso una decisione (mantenendo oscurato il voto reale in accordo alla logica delle sessioni).
+## Backend
 
---- 
-***Nota Tecnica Architetturale***: Il sistema è stato disegnato senza l'ausilio di un Database permanente o file fisici persistenti per favorire una totale velocità e reattività "Real-Time" nei processi con una `ConcurrentDictionary`. Tutto risiede operativamente nel framework in tempo reale tra la RAM in pool del server, le sessioni Web Socket e il Client dell'utente.
+`PokerFace.Api` espone i [controller HTTP e l'hub SignalR](docs/API_DOCUMENTATION.md). `PokerFace.Shared` contiene i DTO, le carte consentite e le impostazioni dei lanci.
+
+- `TableService` è un singleton. Ogni tavolo ha un blocco di sincronizzazione distinto. Le operazioni di lettura costruiscono copie dei partecipanti e dei voti all'interno dello stesso blocco. Le notifiche di rete avvengono dopo il rilascio del blocco.
+- I tavoli, i token e i round risiedono nella memoria del processo API. Riavviando il processo si perdono le partite. Più istanze indipendenti del server non condividono questi dati.
+- `AppStatsService` conserva i contatori aggregati in `App_Data/stats.json`. Scrive prima un file temporaneo, poi sostituisce quello precedente. Un errore di accesso al file viene registrato e i contatori continuano ad aggiornarsi in memoria.
+- Il moderatore può aprire un solo round alla volta. Un nuovo voto sostituisce il precedente dello stesso giocatore. Gli osservatori non votano. Il server maschera i valori fino alla chiusura del round. Il client esclude le carte speciali dalla media.
+- Alla disconnessione dall'hub, il server attende tre secondi prima di rimuovere il partecipante. Verifica sotto blocco che la connessione sia ancora quella che ha avviato il timer. Se esce il moderatore, il server revoca il suo token e sceglie un nuovo moderatore, dando priorità ai partecipanti connessi. Il tavolo viene eliminato quando esce l'ultimo partecipante.
+
+## Client e connessioni
+
+`PokerFace.Client` usa Blazor Interactive Server. Il browser è collegato al processo Blazor, che a sua volta apre una connessione SignalR all'API per ogni partita. `PokerCircuitHandler` sincronizza la connessione all'hub con la disponibilità del circuito Blazor.
+
+`PokerService` conserva il token nella sessione Blazor e lo invia nell'header `X-Participant-Token`. Il ruolo visualizzato deriva dai dati del partecipante. Dopo la riconnessione, `PokerRealTimeService` rientra nel gruppo e il client rilegge lo stato completo del tavolo. Se l'utente è già stato rimosso, l'interfaccia propone un nuovo ingresso.
+
+Il markup è in `Table.razor`. Il file `Table.razor.cs` gestisce le azioni, gli eventi asincroni, il conto alla rovescia e i suoni. Quando si lascia la pagina, il componente annulla le attività in corso e si scollega dagli eventi.
+
+## Lanci e audio
+
+1. Il client e il server applicano l'intervallo di 125 ms definito in `EmojiThrows.Interval`. Il server identifica il mittente dalla connessione e controlla l'oggetto e il destinatario prima di inviare `EmojiThrown`.
+2. Ogni ricevente mantiene al massimo una chiamata JavaScript di lancio in corso. Se il browser è occupato, scarta l'effetto successivo per continuare a elaborare gli eventi della partita.
+3. `wwwroot/pokerEffects.js` aggiunge al massimo 12 elementi in un contenitore dedicato. Rimuove ogni elemento al termine o all'annullamento dell'animazione, con un limite di 1,2 secondi se il browser non emette l'evento.
+4. La pagina riutilizza un solo `AudioContext` per lanci, avvisi e fanfara. Gli effetti sono facoltativi. Una chiamata JavaScript fallita o scaduta viene registrata a livello Debug e la partita può continuare.

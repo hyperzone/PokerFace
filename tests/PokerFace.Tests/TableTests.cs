@@ -1,0 +1,106 @@
+using PokerFace.Api.Services;
+using PokerFace.Shared;
+
+namespace PokerFace.Tests;
+
+public class TableTests(TestApp app) : IClassFixture<TestApp>
+{
+    private ITableService Tables => app.Tables;
+
+    [Fact]
+    public void BurstIsBoundedPerPlayerAndRecoversAfterInterval()
+    {
+        var alice = app.CreateTable();
+        var id = alice.TableId;
+        var bob = Tables.JoinTable(id, new() { DisplayName = "Bob" });
+        Tables.Connect(id, alice.ParticipantToken, "a");
+        Tables.Connect(id, bob.Token, "b");
+        bool Throw() => Tables.TryThrowEmoji(id, alice.ParticipantId, "a", bob.ParticipantId, "⚾");
+
+        int accepted = 0;
+        Parallel.For(0, 1000, _ =>
+        {
+            if (Throw()) Interlocked.Increment(ref accepted);
+        });
+        Assert.Equal(1, accepted);
+        Assert.True(Tables.TryThrowEmoji(id, bob.ParticipantId, "b", alice.ParticipantId, "🏀"));
+        app.Clock.Advance(EmojiThrows.Interval - TimeSpan.FromTicks(1));
+        Assert.False(Throw());
+        app.Clock.Advance(TimeSpan.FromTicks(1));
+        Assert.True(Throw());
+    }
+
+    [Fact]
+    public void InvalidThrowsDoNotConsumeTheNextValidThrow()
+    {
+        var alice = app.CreateTable();
+        var id = alice.TableId;
+        var bob = Tables.JoinTable(id, new() { DisplayName = "Bob" });
+        Tables.Connect(id, alice.ParticipantToken, "a");
+        bool Throw(Guid target, string value = "⚾") =>
+            Tables.TryThrowEmoji(id, alice.ParticipantId, "a", target, value);
+
+        Assert.False(Throw(alice.ParticipantId));
+        Assert.False(Throw(Guid.NewGuid()));
+        Assert.False(Throw(bob.ParticipantId));
+        Tables.Connect(id, bob.Token, "b");
+        Assert.False(Throw(bob.ParticipantId, "unexpected"));
+        Assert.False(Tables.TryThrowEmoji(id, alice.ParticipantId, "old", bob.ParticipantId, "⚾"));
+        Tables.Disconnect(id, bob.ParticipantId, "b");
+        Assert.False(Throw(bob.ParticipantId));
+        Tables.Connect(id, bob.Token, "b2");
+        Assert.True(Throw(bob.ParticipantId));
+    }
+
+    [Fact]
+    public void OldDisconnectOrTimerCannotRemoveReconnectedLastPlayer()
+    {
+        var player = app.CreateTable();
+        var id = player.TableId;
+        var user = player.ParticipantId;
+        Tables.Connect(id, player.ParticipantToken, "old");
+        Assert.True(Tables.Disconnect(id, user, "old"));
+        Tables.CleanupEmptyTables();
+        Assert.Equal(user, Tables.Connect(id, player.ParticipantToken, "new"));
+        Assert.False(Tables.Disconnect(id, user, "old"));
+        Assert.True(Assert.Single(Tables.GetTable(id)!.Participants).IsConnected);
+        Assert.True(Tables.Disconnect(id, user, "new"));
+        Assert.False(Tables.RemoveDisconnected(id, user, "old", out _));
+        Assert.True(Tables.RemoveDisconnected(id, user, "new", out _));
+        Assert.Null(Tables.GetTable(id));
+    }
+
+    [Fact]
+    public void ModeratorHandoverRevokesOriginalCredentials()
+    {
+        var alice = app.CreateTable();
+        var id = alice.TableId;
+        var bob = Tables.JoinTable(id, new() { DisplayName = "Bob" });
+        Tables.Connect(id, alice.ParticipantToken, "a");
+        Tables.Connect(id, bob.Token, "b");
+        Assert.True(Tables.ValidateModerator(id, alice.ModeratorToken));
+        Assert.True(Tables.Disconnect(id, alice.ParticipantId, "a"));
+        Assert.True(Tables.RemoveDisconnected(id, alice.ParticipantId, "a", out var next));
+        Assert.Equal(bob.ParticipantId, next?.Id);
+        Assert.True(Tables.ValidateModerator(id, bob.Token));
+        Assert.False(Tables.ValidateModerator(id, alice.ParticipantToken));
+        Assert.False(Tables.ValidateModerator(id, alice.ModeratorToken));
+    }
+
+    [Fact]
+    public void ConcurrentReadersSeeConsistentMaskedVotes()
+    {
+        var id = app.CreateTable().TableId;
+        Tables.StartSession(id, "Story");
+        Parallel.For(0, 40, i =>
+        {
+            var player = Tables.JoinTable(id, new() { DisplayName = $"Player {i}" });
+            Tables.Vote(id, player.ParticipantId, "5");
+            var snapshot = Tables.GetTable(id)!;
+            var votes = snapshot.CurrentSession!.Votes;
+            Assert.Equal(votes.Count, snapshot.Participants.Count(p => p.HasVoted));
+            Assert.All(votes, vote => Assert.Null(vote.Value));
+        });
+        Assert.Equal(40, Tables.EndSession(id).Votes.Count);
+    }
+}
