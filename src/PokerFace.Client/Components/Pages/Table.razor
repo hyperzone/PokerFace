@@ -16,13 +16,8 @@
 
 @if (needsToJoin)
 {
-    <header class="bar"><Brand /></header>
     <main class="landing">
-        <div class="intro">
-            <CardFan />
-            <h1>Take a seat.</h1>
-            <p>Join your team for planning poker.</p>
-        </div>
+        <a class="home-link" href="/" aria-label="PokerPlanning home"></a>
         <div class="panel">
             <h2>Join Table</h2>
             <EditForm Model="@joinModel" OnValidSubmit="HandleJoin">
@@ -63,21 +58,25 @@ else
     var active = session?.IsActive == true;
     var revealed = session is { IsActive: false, EndedAt: not null };
     var unanimous = revealed && IsUnanimous(session!);
+    var range = revealed ? VoteRange(session!) : null;
+    var small = seated.Count <= 4;
+    var topCount = small ? seated.Count : (seated.Count + 1) / 2;
 
+    <link rel="preload" as="image" href="images/jungle/hit.webp" media="(prefers-reduced-motion: no-preference)" />
     <header class="bar game-bar">
         <Brand />
         <h1 title="@table.TableName">@table.TableName</h1>
         <button class="tool invite" aria-label="@(linkCopied ? "Copied!" : "Copy Room Link")" title="Copy Room Link" @onclick="CopyLink">
-            <Icon Name="link" /><span>@(linkCopied ? "Copied!" : "Copy Room Link")</span>
+            <Icon Name="link" /><span>@(linkCopied ? "Copied!" : "Invite")</span>
         </button>
         <button class="tool" popovertarget="history" aria-label="History" title="History">
-            <Icon Name="history" /><span>History</span>
+            <Icon Name="history" />
         </button>
         <button class="tool" popovertarget="players" aria-label="Participants (@table.Participants.Count)" title="Participants">
-            <Icon Name="people" /><span>Participants (@table.Participants.Count)</span>
+            <Icon Name="people" /><span class="sr-only">Participants (@table.Participants.Count)</span>
         </button>
         <button class="profile" popovertarget="profile" aria-label="Your profile and effects" title="@me?.DisplayName">
-            <span class="avatar" style="--tone:@GetAvatarColor(me!.Id)">@Initial(me)</span>
+            <Mascot Index="me!.AvatarId" />
             <span class="nickname">@me.DisplayName</span>
         </button>
     </header>
@@ -128,7 +127,7 @@ else
         @foreach (var p in table.Participants.OrderByDescending(p => p.IsConnected).ThenBy(p => p.DisplayName))
         {
             <div class="detail" @key="p.Id">
-                <span class="avatar" style="--tone:@GetAvatarColor(p.Id)">@Initial(p)</span>
+                <Mascot Index="p.AvatarId" />
                 <span>@p.DisplayName @(p.Id == me.Id ? "(You)" : "")
                     <small>@(p.IsModerator ? "Moderator " : "")@(p.IsObserver ? "Observer" : "")</small>
                 </span>
@@ -142,24 +141,27 @@ else
     }
     <div role="status" class="copy-status">@(linkCopied ? "Copied!" : "")</div>
 
-    <main class="game @(motionEnabled ? "" : "still")" @onclick="CloseEmojiMenu" @onkeydown="HandleGameKey">
+    <main class="game @(revealed ? "results" : "") @(small ? "small" : "full") @(motionEnabled ? "" : "still")" @onclick="CloseEmojiMenu" @onkeydown="HandleGameKey">
         <div class="arena">
             <div class="mat">
                 <div @ref="emojiLayer" class="throws" aria-hidden="true"></div>
-                @for (int row = 0; row < 2; row++)
+                @for (int row = 0; row < (small ? 1 : 2); row++)
                 {
-                    var topCount = (seated.Count + 1) / 2;
                     var players = row == 0 ? seated.Take(topCount) : seated.Skip(topCount);
-                    <div class="seats @(row == 0 ? "north" : "south")">
+                    <div style="--count:@players.Count()" class="seats @(row == 0 ? "north" : "south")">
                         @foreach (var player in players)
                         {
                             var mine = player.Id == me.Id;
                             var vote = revealed ? session!.Votes.FirstOrDefault(v => v.ParticipantId == player.Id)?.Value : null;
+                            var pose = active ? (player.HasVoted ? "voted" : "thinking")
+                                : vote == null ? "ready"
+                                : unanimous ? "cheer"
+                                : range != null ? "surprise" : "talk";
                             <div @key="player.Id" data-seat="@player.Id" class="seat @(mine ? "mine" : "")">
                                 <button class="chip cursor-pointer" disabled="@mine" title="@player.DisplayName"
                                         aria-label="@(mine ? "Your seat" : $"Throw an emoji to {player.DisplayName}")"
                                         @onclick="() => ToggleEmojiMenu(player.Id)" @onclick:stopPropagation="true">
-                                    <span class="avatar" style="--tone:@GetAvatarColor(player.Id)">@Initial(player)</span>
+                                    <Mascot Index="player.AvatarId" Pose="@pose" />
                                     <span class="nickname">@(mine ? "You" : player.DisplayName)</span>
                                 </button>
                                 @if (vote != null)
@@ -168,7 +170,7 @@ else
                                 }
                                 else if (active && player.HasVoted)
                                 {
-                                    <span class="mini back card-back-pattern" aria-label="Voted"><b>✓</b></span>
+                                    <span class="mini back card-back-pattern" aria-label="Voted"><i aria-hidden="true">K</i><b>✓</b></span>
                                 }
                                 else if (active || revealed)
                                 {
@@ -178,7 +180,7 @@ else
                         }
                     </div>
                 }
-                <section class="round">
+                <section class="round @(isModerator ? "host" : "")">
                     @if (isCountingDown)
                     {
                         <div role="status">
@@ -188,8 +190,10 @@ else
                     }
                     else if (active)
                     {
-                        <div class="eyebrow live">Round #@session!.SessionNumber · Voting in progress</div>
-                        <h2>@(string.IsNullOrWhiteSpace(session.Topic) ? "Choose your estimate" : session.Topic)</h2>
+                        <div class="story">
+                            <div class="eyebrow">Round @session!.SessionNumber<span class="sr-only"> · Voting in progress</span></div>
+                            <h2 title="@session.Topic">@(string.IsNullOrWhiteSpace(session.Topic) ? "Choose your estimate" : session.Topic)</h2>
+                        </div>
                         <div class="progress" role="status">
                             <progress max="@Math.Max(1, seated.Count)" value="@voted" aria-label="Votes received"></progress>
                             @voted of @seated.Count voted
@@ -205,24 +209,31 @@ else
                     {
                         @if (revealed)
                         {
-                            <div class="eyebrow">Round #@session!.SessionNumber · Results</div>
-                            <h2>@(string.IsNullOrWhiteSpace(session.Topic) ? "Round complete" : session.Topic)</h2>
+                            <div class="story">
+                                <div class="eyebrow">Round @session!.SessionNumber<span class="sr-only"> · Results</span></div>
+                                <h2 title="@session.Topic">@(string.IsNullOrWhiteSpace(session.Topic) ? "Round complete" : session.Topic)</h2>
+                            </div>
                             <div class="score">
-                                Average <strong class="average">@GetAverageVote()</strong>
                                 @if (unanimous)
                                 {
-                                    <span class="consensus">✓ Unanimous</span>
+                                    <span class="consensus">★ Unanimous! ★</span>
                                 }
-                                else if (VoteRange(session) is { } range)
+                                else if (range != null)
                                 {
                                     <span class="range">Range @range</span>
+                                }
+                                else
+                                {
+                                    <span>Round complete</span>
                                 }
                             </div>
                         }
                         else
                         {
-                            <div class="eyebrow">Planning poker</div>
-                            <h2>@(isModerator ? "Ready to play?" : "Waiting for the moderator")</h2>
+                            <div class="story">
+                                <div class="eyebrow">Planning poker</div>
+                                <h2>@(isModerator ? "Ready to play?" : "Waiting for the moderator")</h2>
+                            </div>
                             <p>@(seated.Count == 1 ? "1 voter" : $"{seated.Count} voters") at the table</p>
                         }
                         @if (isModerator)
@@ -256,11 +267,11 @@ else
                 <p role="status">
                     @if (myVote != null)
                     {
-                        <strong>You voted @CardValue(myVote)</strong> <span>Change your vote until the reveal.</span>
+                        <strong>You voted @CardValue(myVote)</strong> <span class="sr-only">Change your vote until the reveal.</span>
                     }
                     else
                     {
-                        <strong>Choose your card</strong> <span>Your vote stays hidden until the reveal.</span>
+                        <strong>Choose your card</strong> <span class="sr-only">Your vote stays hidden until the reveal.</span>
                     }
                 </p>
                 <div class="deck">
@@ -274,20 +285,29 @@ else
             }
             else if (!isCountingDown && revealed)
             {
-                <h2>Vote Distribution</h2>
-                <div class="distribution">
-                    @foreach (var result in GetVoteDistribution())
-                    {
-                        <div>
-                            <b>@CardValue(result.Key)</b> @result.Value @(result.Value == 1 ? "vote" : "votes")
-                            <progress aria-hidden="true" max="@session!.Votes.Count" value="@result.Value"></progress>
+                var distribution = GetVoteDistribution().ToArray();
+                var total = session!.Votes.Count;
+                var agreement = total > 0 ? $"{100.0 * distribution.Max(x => x.Value) / total:0}%" : "–";
+                <section class="recap" aria-label="Round results">
+                    <div>Average<strong class="average">@GetAverageVote()</strong></div>
+                    <div>
+                        <h2>Vote Distribution</h2>
+                        <div class="distribution">
+                            @foreach (var result in distribution)
+                            {
+                                <div>
+                                    <b>@CardValue(result.Key)</b> @result.Value @(result.Value == 1 ? "vote" : "votes")
+                                    <progress aria-hidden="true" max="@total" value="@result.Value"></progress>
+                                </div>
+                            }
+                            @if (total == 0)
+                            {
+                                <p>No votes this round.</p>
+                            }
                         </div>
-                    }
-                    @if (session!.Votes.Count == 0)
-                    {
-                        <p>No votes this round.</p>
-                    }
-                </div>
+                    </div>
+                    <div title="Share of votes for the most popular card">Agreement<strong>@agreement</strong></div>
+                </section>
             }
             else
             {

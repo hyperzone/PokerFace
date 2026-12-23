@@ -146,10 +146,10 @@ public partial class Table
         StateHasChanged();
     });
 
-    private Task HandleUserJoined(Guid id, string name, bool observer) => UpdateTable(t =>
+    private Task HandleUserJoined(Guid id, string name, bool observer, int avatarId) => UpdateTable(t =>
     {
         if (!t.Participants.Exists(p => p.Id == id))
-            t.Participants.Add(new ParticipantDto { Id = id, DisplayName = name, IsConnected = true, IsObserver = observer });
+            t.Participants.Add(new ParticipantDto { Id = id, DisplayName = name, AvatarId = avatarId, IsConnected = true, IsObserver = observer });
     });
 
     private Task UpdateParticipant(Guid id, Action<ParticipantDto> update) => UpdateTable(t =>
@@ -360,15 +360,6 @@ public partial class Table
     }
 
     private static string CardValue(string value) => value == VoteValues.Coffee ? "☕" : value;
-    private static string Initial(ParticipantDto player) =>
-        System.Globalization.StringInfo.GetNextTextElement(player.DisplayName).ToUpperInvariant();
-
-    private static readonly string[] AvatarColors =
-    [
-        "#ffcdb9", "#bfcfff", "#adebd4", "#efcbf5", "#ffdb95", "#bbdefc", "#e7eba4", "#ffacc5"
-    ];
-
-    private static string GetAvatarColor(Guid id) => AvatarColors[(uint)id.GetHashCode() % AvatarColors.Length];
 
     private bool showRenameModal;
     private string renameValue = "";

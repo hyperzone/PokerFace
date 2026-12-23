@@ -50,6 +50,8 @@ BROWSERS=chrome,msedge npm --prefix tests/browser test
 
 Per ogni browser, `tests/browser/throws.test.mjs` avvia due giocatori isolati e due server su porte locali dinamiche. Usa gli stili locali dell'applicazione, controlla il mazzo a larghezze da 320 a 1440 px e prova il titolo della storia, lo storico e le preferenze per le animazioni. Per visualizzare i log di avvio e della partita impostare `DEBUG_TEST=1`.
 
+Una partita separata verifica la disposizione a uno, quattro e dodici posti e la stabilità dei personaggi fra i round. Il moderatore usa il browser e gli altri undici giocatori entrano e votano tramite API. Per salvare le schermate, impostare `PREVIEW_DIR` sul percorso assoluto di una cartella esistente.
+
 La prova verifica che dopo 1.000 clic ravvicinati i giocatori conservino un solo contesto audio ciascuno. Riapre il menu per 12 lanci, alterna i quattro oggetti e controlla ogni ricezione. Simula inoltre 100 animazioni sul ricevente, verifica il limite di 12 elementi e attende la loro rimozione. Dopo un errore JavaScript simulato il test richiede che riescano un nuovo lancio, i voti, la rivelazione delle carte e l'avvio del round successivo da parte del nuovo moderatore.
 
 ## Backend
@@ -69,6 +71,8 @@ La prova verifica che dopo 1.000 clic ravvicinati i giocatori conservino un solo
 `PokerService` conserva il token nella sessione Blazor e lo invia nell'header `X-Participant-Token`. Il ruolo visualizzato deriva dai dati del partecipante. Dopo la riconnessione, `PokerRealTimeService` rientra nel gruppo e il client rilegge lo stato completo del tavolo. Se l'utente è già stato rimosso, l'interfaccia propone un nuovo ingresso.
 
 `Home.razor` e `Table.razor` condividono `PokerLayout.razor` e gli stili locali in `wwwroot/poker.css`. Il moderatore può aggiungere un titolo facoltativo a ogni round. Lo storico mostra il titolo e la media. Dal profilo si possono modificare nome, suoni e animazioni per il tavolo corrente. Il client rispetta anche la preferenza di sistema per la riduzione del movimento.
+
+La prima ambientazione disponibile è la giungla. Il server sceglie un personaggio libero all’ingresso, dando priorità ai votanti se il catalogo si esaurisce. Il componente `Mascot.razor` usa lo stesso indice nei [nove fogli di espressioni](design/characters/README.md). La posa del voto coperto è indipendente dalla carta scelta. Dopo la rivelazione, la percentuale di accordo indica la frequenza della carta più votata sul totale dei voti, incluse le carte speciali.
 
 Il file `Table.razor.cs` gestisce le azioni, gli eventi asincroni, il conto alla rovescia e i suoni. Quando si lascia la pagina, il componente annulla le attività in corso e si scollega dagli eventi.
 

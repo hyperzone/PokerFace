@@ -8,6 +8,29 @@ public class TableTests(TestApp app) : IClassFixture<TestApp>
     private ITableService Tables => app.Tables;
 
     [Fact]
+    public void ConcurrentJoinsGiveVotersDistinctStableCharactersEvenWithObservers()
+    {
+        var host = app.CreateTable();
+        var id = host.TableId;
+        Parallel.For(0, 20, i => Tables.JoinTable(id, new() { DisplayName = $"Guest {i}", IsObserver = true }));
+        Parallel.For(1, 16, i => Tables.JoinTable(id, new() { DisplayName = $"Player {i}" }));
+
+        int[] Characters() => Tables.GetTable(id)!.Participants.Where(p => !p.IsObserver)
+            .Select(p => p.AvatarId).ToArray();
+
+        var original = Characters();
+        Assert.Equal(Enumerable.Range(0, 16), original.Order());
+        Tables.Connect(id, host.ParticipantToken, "old");
+        Tables.StartSession(id, "Story");
+        Tables.Vote(id, host.ParticipantId, "5");
+        Tables.EndSession(id);
+        Tables.Disconnect(id, host.ParticipantId, "old");
+        Tables.Connect(id, host.ParticipantToken, "new");
+        Tables.StartSession(id, "Next");
+        Assert.Equal(original, Characters());
+    }
+
+    [Fact]
     public void BurstIsBoundedPerPlayerAndRecoversAfterInterval()
     {
         var alice = app.CreateTable();

@@ -12,6 +12,19 @@ public class TableService(AppStatsService stats, TimeProvider clock) : ITableSer
 {
     private readonly ConcurrentDictionary<Guid, Table> _tables = new();
 
+    private const int AvatarCount = 16;
+
+    // Allocate under the table lock. When the catalogue is full, keep voters distinct first.
+    private static int PickAvatar(Table table, bool observer)
+    {
+        var pool = Enumerable.Range(0, AvatarCount);
+        var available = pool.Except(table.Participants.Select(p => p.AvatarId)).ToArray();
+        if (available.Length == 0 && !observer)
+            available = pool.Except(table.Participants.Where(p => !p.IsObserver).Select(p => p.AvatarId)).ToArray();
+
+        return available.Length == 0 ? Random.Shared.Next(AvatarCount) : available[Random.Shared.Next(available.Length)];
+    }
+
     public CreateTableResponse CreateTable(CreateTableRequest request)
     {
         var table = new Table
@@ -23,6 +36,7 @@ public class TableService(AppStatsService stats, TimeProvider clock) : ITableSer
         var moderator = new Participant
         {
             Name = request.ModeratorName,
+            AvatarId = PickAvatar(table, request.IsObserver),
             IsModerator = true,
             IsObserver = request.IsObserver,
             Token = GenerateToken()
@@ -85,6 +99,7 @@ public class TableService(AppStatsService stats, TimeProvider clock) : ITableSer
         lock (table)
         {
             if (table.IsDeleted) throw new KeyNotFoundException("Table not found");
+            participant.AvatarId = PickAvatar(table, request.IsObserver);
             table.Participants.Add(participant);
 
             playerCount = table.Participants.Count(p => p.DisconnectedAt == null);
@@ -94,6 +109,7 @@ public class TableService(AppStatsService stats, TimeProvider clock) : ITableSer
         return new JoinTableResponse
         {
             ParticipantId = participant.Id,
+            AvatarId = participant.AvatarId,
             Token = participant.Token,
             TableId = table.Id,
             TableName = table.Name,
@@ -284,6 +300,7 @@ public class TableService(AppStatsService stats, TimeProvider clock) : ITableSer
     {
         Id = participant.Id,
         DisplayName = participant.Name,
+        AvatarId = participant.AvatarId,
         IsModerator = participant.IsModerator,
         IsObserver = participant.IsObserver,
         IsConnected = participant.DisconnectedAt == null,

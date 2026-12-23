@@ -62,7 +62,7 @@ window.pokerEffects = (() => {
         item.textContent = emoji;
         const bounds = layer.getBoundingClientRect();
         function position(point, seat) {
-            const rect = seat.getBoundingClientRect();
+            const rect = (seat.querySelector('.mascot') ?? seat).getBoundingClientRect();
             item.style.setProperty('--' + point + '-x', (rect.left - bounds.left + rect.width / 2) + 'px');
             item.style.setProperty('--' + point + '-y', (rect.top - bounds.top + rect.height / 2) + 'px');
         }
@@ -73,7 +73,15 @@ window.pokerEffects = (() => {
             clearTimeout(timeout);
             item.remove();
         }
-        item.addEventListener('animationend', remove, { once: true });
+        item.addEventListener('animationend', () => {
+            remove();
+            const face = to.querySelector('.mascot');
+            if (!face?.isConnected || table.closest('.still') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            face.getAnimations().find(animation => animation.id === 'impact')?.cancel();
+            const backgroundImage = getComputedStyle(face).getPropertyValue('--impact');
+            face.animate([8, -6, 4, 0].map(angle => ({ backgroundImage, transform: `rotate(${angle}deg)` })),
+                { id: 'impact', duration: 950 });
+        }, { once: true });
         item.addEventListener('animationcancel', remove, { once: true });
         layer.appendChild(item);
 

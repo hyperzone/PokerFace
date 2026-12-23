@@ -6,14 +6,8 @@
 
 <PageTitle>PokerPlanning.it</PageTitle>
 
-<header class="bar"><Brand /></header>
 <main class="landing">
-    <div class="intro">
-        <CardFan />
-        <h1>Different estimates.<br /><em>One team.</em></h1>
-        <p>Real-time planning poker for agile teams.</p>
-    </div>
-
+    <h1 class="sr-only">PokerPlanning · Planning poker for agile teams</h1>
     <div class="panel">
         <div class="switch" role="group" aria-label="Table access">
             <button type="button" aria-pressed="@Pressed(!joining)" disabled="@isBusy" @onclick="() => SwitchMode(false)">Create table</button>

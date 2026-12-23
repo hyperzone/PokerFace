@@ -9,7 +9,7 @@ public class PokerRealTimeService(ILogger<PokerRealTimeService> logger) : IAsync
     private record Membership(string HubUrl, Guid TableId, string Token);
     private Membership? _membership;
 
-    public event Func<Guid, string, bool, Task>? OnUserJoined;
+    public event Func<Guid, string, bool, int, Task>? OnUserJoined;
     public event Func<Guid, Task>? OnUserConnected;
     public event Func<Guid, Task>? OnUserDisconnected;
     public event Func<Guid, Task>? OnUserLeft;
@@ -32,7 +32,7 @@ public class PokerRealTimeService(ILogger<PokerRealTimeService> logger) : IAsync
             .Build();
         _hubConnection = connection;
 
-        connection.On<Guid, string, bool>("UserJoined", (id, name, observer) => OnUserJoined?.Invoke(id, name, observer) ?? Task.CompletedTask);
+        connection.On<Guid, string, bool, int>("UserJoined", (id, name, observer, avatarId) => OnUserJoined?.Invoke(id, name, observer, avatarId) ?? Task.CompletedTask);
         connection.On<Guid, string>("UserUpdated", (id, name) => OnUserUpdated?.Invoke(id, name) ?? Task.CompletedTask);
         connection.On<Guid>("UserConnected", id => OnUserConnected?.Invoke(id) ?? Task.CompletedTask);
         connection.On<Guid>("UserDisconnected", id => OnUserDisconnected?.Invoke(id) ?? Task.CompletedTask);

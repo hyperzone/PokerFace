@@ -1,0 +1,6 @@
+<span class="mascot @Pose" aria-hidden="true" style="--col:@(Index % 4);--row:@(Index / 4)"></span>
+
+@code {
+    [Parameter, EditorRequired] public int Index { get; set; }
+    [Parameter] public string Pose { get; set; } = "ready";
+}

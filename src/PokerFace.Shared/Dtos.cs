@@ -18,6 +18,7 @@ public class TableDto
 
 public class ParticipantDto
 {
+    public int AvatarId { get; set; }
     public Guid Id { get; set; }
     public string DisplayName { get; set; } = string.Empty;
     public bool IsModerator { get; set; }
@@ -71,6 +72,7 @@ public class JoinTableRequest
 
 public class JoinTableResponse
 {
+    public int AvatarId { get; set; }
     public Guid ParticipantId { get; set; }
     public string Token { get; set; } = string.Empty;
     public Guid TableId { get; set; }

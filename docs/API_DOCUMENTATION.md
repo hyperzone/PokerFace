@@ -119,6 +119,7 @@ X-Participant-Token: Vq3p5Zfyq8yPCHqb9Kdz1yGxoDrvDrYEF4a5m_MsMLc
     {
       "id": "4c3584c3-eb30-47b4-b484-a0b68220d2b7",
       "displayName": "Scrum Master",
+      "avatarId": 2,
       "isModerator": true,
       "isObserver": false,
       "isConnected": true,
@@ -128,6 +129,7 @@ X-Participant-Token: Vq3p5Zfyq8yPCHqb9Kdz1yGxoDrvDrYEF4a5m_MsMLc
     {
       "id": "83971885-6373-4a3b-9520-bdd49caed199",
       "displayName": "Developer 1",
+      "avatarId": 8,
       "isModerator": false,
       "isObserver": false,
       "isConnected": true,
@@ -168,7 +170,7 @@ Il server rimuove il tavolo dopo la disconnessione e la rimozione dell'ultimo pa
 
 ### Unisciti al Tavolo
 
-Permette a un utente di unirsi a un tavolo esistente.
+Permette a un utente di unirsi a un tavolo esistente. Il server assegna un `avatarId` casuale da 0 a 15 e lo mantiene per tutta la permanenza al tavolo. L’evento SignalR `UserJoined(participantId, displayName, isObserver, avatarId)` comunica la stessa assegnazione agli altri client.
 
 **Endpoint:** `POST /api/tables/{tableId}/participants`
 
@@ -216,6 +218,7 @@ Content-Type: application/json
 ```json
 {
   "participantId": "83971885-6373-4a3b-9520-bdd49caed199",
+  "avatarId": 8,
   "token": "_0GN8hFzARh4dKwSk_X2xIZgQs8aJP1zlNgs_bD780g",
   "tableId": "81e51a01-b4f3-446f-9b47-e43feccf978d",
   "tableName": "Sprint Planning Q1",

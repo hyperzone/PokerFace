@@ -19,6 +19,7 @@ public class Table
 
 public class Participant
 {
+    public int AvatarId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public bool IsModerator { get; set; }
