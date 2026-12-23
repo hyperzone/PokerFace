@@ -62,6 +62,48 @@ public class TableTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public void FiftyRoundsWithRevotesKeepAllAttemptsAndResetVotesForTwelvePlayers()
+    {
+        var host = app.CreateTable();
+        var id = host.TableId;
+        var players = Enumerable.Range(1, 11)
+            .Select(i => Tables.JoinTable(id, new() { DisplayName = $"Player {i}" }).ParticipantId)
+            .Prepend(host.ParticipantId).ToArray();
+
+        for (var round = 1; round <= 50; round++)
+        {
+            var first = Tables.StartSession(id, $"Story {round}");
+            Assert.Empty(first.Votes);
+            foreach (var player in players) Tables.Vote(id, player, "3");
+            Tables.Vote(id, host.ParticipantId, "5");
+            var split = Tables.EndSession(id);
+            Assert.True(split.CanRevote);
+
+            var retry = Tables.StartSession(id, null, split.Id);
+            Assert.Empty(retry.Votes);
+            Assert.All(Tables.GetTable(id)!.Participants, p => Assert.False(p.HasVoted));
+            foreach (var player in players) Tables.Vote(id, player, "5");
+            Assert.False(Tables.EndSession(id).CanRevote);
+        }
+
+        var table = Tables.GetTable(id)!;
+        Assert.Equal(100, table.TotalSessions);
+        Assert.Equal(100, table.PreviousSessions.Select(s => s.Id).Distinct().Count());
+        Assert.Equal(Enumerable.Range(1, 100).Reverse(), table.PreviousSessions.Select(s => s.SessionNumber));
+        foreach (var result in table.PreviousSessions)
+        {
+            var round = (result.SessionNumber + 1) / 2;
+            var attempt = result.SessionNumber % 2 == 1 ? 1 : 2;
+            Assert.Equal(round, result.RoundNumber);
+            Assert.Equal(attempt, result.AttemptNumber);
+            Assert.Equal($"Story {round}", result.Topic);
+            Assert.Equal(players.Order(), result.Votes.Select(v => v.ParticipantId).Order());
+            Assert.All(result.Votes, v =>
+                Assert.Equal(attempt == 2 || v.ParticipantId == host.ParticipantId ? "5" : "3", v.Value));
+        }
+    }
+
+    [Fact]
     public void ADisconnectedVoterStillCountsUntilRemovedAndOldVotesCannotCoverAnotherSeat()
     {
         var host = app.CreateTable();

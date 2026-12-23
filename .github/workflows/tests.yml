@@ -1,0 +1,81 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dotnet:
+    name: .NET and Blazor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Run tests with coverage
+        run: >-
+          dotnet test PokerFace.slnx -c Release
+          --collect:"XPlat Code Coverage" --results-directory TestResults
+          --logger "trx;LogFileName=tests.trx"
+      - name: Save results and coverage
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: dotnet-results
+          path: TestResults/
+          retention-days: 14
+
+  browser:
+    name: Playwright / ${{ matrix.browser }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/browser/package-lock.json
+      - name: Build local servers
+        run: dotnet build PokerFace.slnx -c Debug
+      - name: Install browser and system dependencies
+        working-directory: tests/browser
+        run: |
+          npm ci
+          npx --no-install playwright-core install --with-deps --only-shell ${{ matrix.browser }}
+      - name: Run browser tests including the demo
+        working-directory: tests/browser
+        env:
+          BROWSERS: ${{ matrix.browser }}
+          TEST_DEMO: '1'
+          DIFF_DIR: ${{ runner.temp }}/visual-diffs
+        run: npm test
+      - name: Save screenshots on visual mismatch
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: visual-diffs-${{ matrix.browser }}
+          path: ${{ runner.temp }}/visual-diffs
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, firefox, webkit } from 'playwright-core';
@@ -139,6 +139,22 @@ async function preview(page, name) {
     await page.screenshot({ path: join(process.env.PREVIEW_DIR, name + '.png') });
 }
 
+// Compare the same stable region in one browser run, independent of OS fonts and scaling.
+async function captureRegion(locator, name) {
+    const snapshot = () => locator.screenshot({ animations: 'disabled' });
+    const before = await snapshot();
+    return async () => {
+        const after = await snapshot();
+        if (before.equals(after)) return;
+        if (process.env.DIFF_DIR) {
+            await mkdir(process.env.DIFF_DIR, { recursive: true });
+            await writeFile(join(process.env.DIFF_DIR, name + '-before.png'), before);
+            await writeFile(join(process.env.DIFF_DIR, name + '-after.png'), after);
+        }
+        assert.fail('Unexpected visual change in ' + name);
+    };
+}
+
 async function checkTable(browser, errors, api, url) {
     const page = await newPlayer(browser, errors);
     await page.setViewportSize({ width: 1440, height: 810 });
@@ -256,11 +272,15 @@ async function checkTable(browser, errors, api, url) {
         await page.setViewportSize({ width, height: 800 });
         await checkSeats(page);
         if (width === 390) await preview(page, 'results-mobile');
+        const checkResults = [390, 1440].includes(width)
+            ? await captureRegion(page.locator('.round .stats'), 'results-' + width) : null;
         await addTitle.click();
         await title.fill('Export to CSV');
         await checkSeats(page);
         if ([390, 705, 1440].includes(width)) await preview(page, 'next-story-' + width);
         await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await addTitle.waitFor();
+        if (checkResults) await checkResults();
     }
     await page.getByRole('button', { name: 'New round' }).click();
     await page.locator('.perspective-card').first().waitFor();
@@ -329,8 +349,18 @@ async function checkStatistics(browser, errors, api, url) {
     }
     const stats = await (await page.request.get(api + '/api/stats')).json();
     assert.deepEqual(stats, { totalTablesCreated: 1, totalPlayersConnected: 3, maxSimultaneousUsersAtTable: 3 });
-    await page.waitForFunction(() => document.querySelector('.totals b')?.textContent === '1');
-    assert.deepEqual(await values.allTextContents(), ['1', '3', '3']);
+    // Allow two 10s polling intervals on busy runners. Require two distinct automatic updates.
+    async function expectTotals(expected) {
+        await page.waitForFunction(expected =>
+            [...document.querySelectorAll('.totals b')].map(b => b.textContent).join() === expected.join(),
+            expected, { timeout: 25000 });
+    }
+    await expectTotals(['1', '3', '3']);
+    const second = await page.request.post(api + '/api/tables', {
+        data: { tableName: 'Next sprint', moderatorName: 'Ana' }
+    });
+    assert.ok(second.ok());
+    await expectTotals(['2', '4', '3']);
     assert.equal(await name.inputValue(), 'Sam');
     await preview(page, 'stats');
     for (const width of [320, 390, 704, 768]) {
@@ -341,6 +371,46 @@ async function checkStatistics(browser, errors, api, url) {
     }
     assert.deepEqual(errors, []);
     await page.close();
+}
+
+async function checkReconnect(alice, bob, api) {
+    // Interrupt the real Blazor transport, leaving the browser and the server running.
+    let socket;
+    let pause;
+    await bob.routeWebSocket(/\/_blazor\?/, async ws => {
+        if (pause) await pause.promise;
+        socket = { ws, server: ws.connectToServer() };
+    });
+    await joinPair(alice, bob);
+    await alice.getByText('Start round').click();
+    const hostCard = alice.getByRole('button', { name: 'Vote 3', exact: true });
+    await hostCard.waitFor();
+    await bob.getByRole('button', { name: 'Vote 5', exact: true }).click();
+    await bob.getByText('Your vote · 5').waitFor();
+    await alice.locator('.tiny.closed').waitFor();
+    const seat = await bob.locator('.me[data-seat]').getAttribute('data-seat');
+    const before = socket;
+    // Keep Bob offline until Alice's vote is committed, so recovery must fetch the missed vote.
+    pause = Promise.withResolvers();
+    try {
+        await Promise.all([socket.server.close(), socket.ws.close({ code: 4001, reason: 'Connection interrupted' })]);
+        await hostCard.click();
+        await alice.getByText('Reveal cards').waitFor();
+    } finally {
+        pause.resolve();
+    }
+    await bob.locator('.tiny.closed').nth(1).waitFor();
+    assert.notEqual(socket, before, 'Blazor must open a new WebSocket');
+    assert.equal(await bob.locator('.me[data-seat]').getAttribute('data-seat'), seat);
+    assert.equal(await bob.locator('.deck [aria-pressed=true]').innerText(), '5');
+    await bob.getByRole('button', { name: 'Vote 8', exact: true }).click();
+    await bob.getByText('Your vote · 8').waitFor();
+    await alice.getByText('Reveal cards').click();
+    await bob.locator('.me .shown').waitFor();
+    assert.equal(await bob.locator('.me .shown').innerText(), '8');
+    assert.equal(await alice.locator('.count b').innerText(), '2 / 2');
+    const stats = await alice.request.get(api + '/api/stats');
+    assert.equal((await stats.json()).totalPlayersConnected, 2);
 }
 
 async function playGame(t, launch, scenario = 'game') {
@@ -359,8 +429,9 @@ async function playGame(t, launch, scenario = 'game') {
     const errors = [];
     if (scenario === 'stats') return checkStatistics(browser, errors, api, url);
     if (demo) return playDemo(browser, url, errors);
-    await t.test('Felt table, hands and results for 1, 4 and 12 players', () =>
-        checkTable(browser, errors, api, url));
+    if (scenario === 'game')
+        await t.test('Felt table, hands and results for 1, 4 and 12 players', () =>
+            checkTable(browser, errors, api, url));
     const alice = await newPlayer(browser, errors);
     const bob = await newPlayer(browser, errors);
 
@@ -370,12 +441,25 @@ async function playGame(t, launch, scenario = 'game') {
     await alice.getByPlaceholder('Enter your name').first().fill('Alice');
     await alice.locator('button[type=submit]').first().click();
     await alice.getByText('Start round').waitFor();
+    if (scenario === 'reconnect') {
+        await checkReconnect(alice, bob, api);
+        assert.deepEqual(errors, []);
+        return;
+    }
+    await joinPair(alice, bob);
+    await checkMultiplayer(alice, bob, errors);
+}
+
+async function joinPair(alice, bob) {
     await bob.goto(alice.url());
     await bob.locator('button[type=submit]:enabled').waitFor();
     await bob.getByPlaceholder('Your Name').fill('Bob');
     await bob.getByText('Join Now').click();
     await alice.getByText('Participants (2)').waitFor();
     await bob.locator('[data-seat]').nth(1).waitFor();
+}
+
+async function checkMultiplayer(alice, bob, errors) {
     const identities = page => page.locator('[data-seat]').evaluateAll(seats =>
         Object.fromEntries(seats.map(seat => [seat.dataset.seat, seat.querySelector('.chip').title])));
     assert.deepEqual(await identities(alice), await identities(bob));
@@ -492,9 +576,17 @@ async function playGame(t, launch, scenario = 'game') {
     assert.deepEqual(await bob.locator('#history details[open] .history-vote b').allTextContents(), ['3', '5']);
     await preview(bob, 'history');
     await bob.keyboard.press('Escape');
+    await bob.locator('#history').waitFor({ state: 'hidden' });
+    const counter = bob.locator('.count');
+    const checkCounter = await captureRegion(counter, 'results-counter');
     await alice.close();
+    await bob.getByRole('button', { name: 'New round' }).waitFor();
+    assert.equal(await bob.locator('[data-seat]').count(), 1);
+    assert.equal(await counter.locator('b').innerText(), '2 / 2');
+    await checkCounter();
     await bob.locator('button:has-text("New round")').click();
     await bob.locator('.perspective-card').first().waitFor();
+    assert.equal(await counter.locator('b').innerText(), '0 / 1');
     assert.equal(await bob.locator('.cap b').innerText(), 'ROUND 2');
     assert.equal(await bob.locator('#history details').count(), 2);
     assert.deepEqual(errors, []);
@@ -503,6 +595,7 @@ async function playGame(t, launch, scenario = 'game') {
 const browsers = (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(',');
 for (const name of browsers.map(value => value.trim())) {
     if (!Object.hasOwn(launchers, name)) throw new Error('Unknown browser ' + name);
+    test(`${name} - reconnect during voting`, t => playGame(t, launchers[name], 'reconnect'));
     test(`${name} - homepage statistics refresh across sessions`, t => playGame(t, launchers[name], 'stats'));
     if (process.env.TEST_DEMO)
         test(`${name} - live demo, manual override and replay`, t => playGame(t, launchers[name], 'demo'));

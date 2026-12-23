@@ -40,6 +40,8 @@ I test in `tests/PokerFace.Tests` usano una cartella temporanea per le statistic
 
 Il rapporto Cobertura misura le righe .NET eseguite, compreso il codice dei componenti Razor. Le prove JavaScript nei browser si eseguono separatamente.
 
+Il test di durata simula 50 storie con 12 votanti e due tentativi per storia. Verifica che ogni rivotazione riparta senza carte selezionate e che lo storico conservi in ordine tutti i 100 risultati. I test del contatore controllano gli ingressi e le uscite dopo la rivelazione. Testo e barra di avanzamento restano legati ai voti registrati, mentre il round successivo riparte dai posti effettivamente occupati.
+
 ### Prove nei browser
 
 Servono Node.js 22, npm e i binari Debug. Dalla radice del progetto eseguire i comandi seguenti. Il comando `browsers` scarica le versioni di Chromium, Firefox e WebKit usate da Playwright.
@@ -62,13 +64,21 @@ BROWSERS=chrome,msedge npm --prefix tests/browser test
 
 Per ogni browser, `tests/browser/throws.test.mjs` avvia due giocatori isolati e due server su porte locali dinamiche. Usa gli stili locali dell'applicazione, controlla il mazzo a larghezze da 320 a 1440 px e prova il titolo della storia, lo storico e le preferenze per le animazioni. Per visualizzare i log di avvio e della partita impostare `DEBUG_TEST=1`.
 
-La prova sulla homepage lascia il modulo aperto mentre un altro utente crea un tavolo e due partecipanti entrano via API. Verifica che i tre contatori si aggiornino senza perdere il nome digitato e restino visibili su schermi stretti.
+La prova sulla homepage lascia il modulo aperto durante la creazione di due tavoli e l’ingresso di altri partecipanti via API. Verifica due aggiornamenti automatici consecutivi, il mantenimento del nome digitato e la visibilità dei tre contatori su schermi stretti.
+
+La prova di riconnessione interrompe il WebSocket Blazor dopo il primo voto. L’altro giocatore vota durante l’interruzione. Al rientro, il test verifica il posto, la carta scelta e il conteggio aggiornato dei voti. Controlla anche che il giocatore possa cambiare carta e che la riconnessione non aumenti il numero di ingressi nelle statistiche.
 
 Una partita separata verifica la disposizione a uno, quattro e dodici posti e la selezione delle carte nel ventaglio e la posizione del pulsante del moderatore. Il moderatore usa il browser e gli altri undici giocatori entrano e votano tramite API. Per salvare le schermate, impostare `PREVIEW_DIR` sul percorso assoluto di una cartella esistente.
 
 Con `TEST_DEMO=1` si aggiunge una prova che segue due round completi, verifica il voto manuale e l’unanimità, poi ripete la partita con **Auto** disattivato e lo riattiva dopo la pausa.
 
 La prova verifica che dopo 1.000 clic ravvicinati i giocatori conservino un solo contesto audio ciascuno. Riapre il menu per 12 lanci, alterna i quattro oggetti e controlla ogni ricezione. Simula inoltre 100 animazioni sul ricevente, verifica il limite di 12 elementi e attende la loro rimozione. Dopo un errore JavaScript simulato il test richiede che riescano un nuovo lancio, i voti, la rivelazione delle carte e l'avvio del round successivo da parte del nuovo moderatore.
+
+I confronti visivi usano schermate della stessa esecuzione. Controllano che le statistiche a 390 e 1440 px tornino identiche dopo aver annullato il titolo della storia e che il contatore dei risultati resti invariato quando esce il moderatore. Per salvare le coppie di immagini in caso di differenze, impostare `DIFF_DIR`.
+
+### GitHub Actions
+
+Il [workflow Tests](.github/workflows/tests.yml) parte a ogni push e pull request e supporta l’avvio manuale. Un job esegue i test .NET in Release. Altri tre eseguono le prove Playwright con la demo attiva, uno per motore. GitHub conserva per 14 giorni i risultati TRX, la copertura Cobertura e le eventuali coppie di schermate diverse.
 
 ## Backend
 
