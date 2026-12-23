@@ -399,11 +399,18 @@ body { margin: 0; background: #02191a; }
 .poker .stats span { font-size: clamp(12px, 1.28cqw, 22px); font-weight: 850; display: grid; justify-items: center; gap: 6px; }
 .poker .stats b { font: 850 clamp(20px, 3.1cqw, 52px)/1.12 Nunito, sans-serif; color: var(--paper); letter-spacing: -.018em; }
 .poker .stats span:first-child b { color: var(--gold); }
-.poker .bars { grid-column: 3; grid-row: 1; display: grid; gap: clamp(6px, .65cqw, 11px); padding-left: 1.6cqw; }
-.poker .tally { gap: 14px; font-size: clamp(13px, 1.32cqw, 22px); font-weight: 900; }
+.poker .bars { grid-column: 3; grid-row: 1; display: grid; min-width: 0; gap: clamp(6px, .65cqw, 11px); padding-left: 1.6cqw; }
+.poker .tally { min-width: 0; gap: 14px; font-size: clamp(13px, 1.32cqw, 22px); font-weight: 900; }
 .poker .tally b { min-width: 20px; text-align: right; }
-.poker .tally .track { flex: 1; margin: 0; background: #002e28a8; height: clamp(8px, .99cqw, 17px); }
+.poker .tally .track { flex: 1; min-width: 0; margin: 0; background: #002e28a8; height: clamp(8px, .99cqw, 17px); }
 .poker .tally em { min-width: 3.5em; font-style: normal; }
+
+/* Let the chart grow with its rows. Split dense results when both columns fit. */
+.poker .bars:has(.tally:nth-of-type(6)) { gap: 4px 16px; }
+.poker .bars:has(.tally:nth-of-type(6)) .tally { gap: 6px; font-size: clamp(13px, 1.2cqw, 17px); }
+@container (min-width: 960px) or (390px <= width <= 704px) {
+    .poker .bars:has(.tally:nth-of-type(6)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 @keyframes pp-hand-turn {
     from { transform: perspective(220px) rotateY(88deg); }
@@ -426,7 +433,7 @@ body { margin: 0; background: #02191a; }
 .poker .bar svg { width: 1.25em; height: 1.25em; stroke-width: 2.2; }
 .poker .sprint { margin: 0; font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .poker .story { min-width: 0; }
-.poker .story h2 { overflow-wrap: anywhere; max-height: 2.28em; overflow: auto; }
+.poker .story h2 { overflow-wrap: anywhere; line-height: 1.2; }
 .poker .tally.top .track { --fill: linear-gradient(#fff2b0, #ffe689 42%, #ffda64 52%, #ffcf52); }
 
 /* After reveal, give the table room for the story action below the main button. */
@@ -496,9 +503,6 @@ body { margin: 0; background: #02191a; }
 .poker .game:has(.stats ~ .center .title-toggle) { --story-space: 40px; }
 .poker .lobby .center:has(.title-toggle[aria-expanded=false]) { padding-top: 40px; }
 
-.poker .bars { max-height: 150px; overflow: auto; }
-.poker .tally { min-width: 0; }
-.poker .tally .track { min-width: 0; }
 .poker .stats b { white-space: nowrap; }
 
 /* Entry and table settings */
@@ -783,7 +787,6 @@ body { margin: 0; background: #02191a; }
     .poker .metrics b { font-size: 21px; overflow-wrap: anywhere; }
     .poker .stats-tools { order: 2; }
     .poker .totals a { margin: 0; }
-    .poker .bars { max-height: none; }
 }
 
 @container (max-width: 495px) {

@@ -324,10 +324,21 @@ async function playDemo(browser, url, errors) {
     await page.getByText('Play again').click();
     await page.locator('.tiny.closed').nth(10).waitFor({ timeout: 25000 });
     assert.equal(await page.getByText('Reveal cards').count(), 0);
-    await page.getByRole('button', { name: 'Vote 8', exact: true }).click();
+    await page.getByRole('button', { name: 'Vote 13', exact: true }).click();
     await page.getByText('Reveal cards').click();
     await page.getByText('Next round').waitFor();
-    assert.equal(await page.locator('.me .shown').innerText(), '8');
+    assert.equal(await page.locator('.me .shown').innerText(), '13');
+
+    // At full desktop font size both regions used to overflow by two pixels.
+    await page.setViewportSize({ width: 2560, height: 1289 });
+    await checkSeats(page);
+    assert.equal(await page.locator('.story h2').innerText(), 'Google sign-in');
+    assert.equal(await page.locator('.distribution .tally').count(), 4);
+    for (const selector of ['.story h2', '.distribution']) {
+        const fits = await page.locator(selector).evaluate(node =>
+            node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth);
+        assert.ok(fits, 'Unexpected overflow in ' + selector);
+    }
     // Allow the automatic advance deadline to pass with autoplay off.
     await new Promise(resolve => setTimeout(resolve, 7500));
     assert.ok(await page.getByText('Next round').isVisible());
