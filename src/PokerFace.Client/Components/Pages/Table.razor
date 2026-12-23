@@ -66,9 +66,19 @@ else
     <header class="bar game-bar">
         <Brand />
         <h1 title="@table.TableName">@table.TableName</h1>
-        <button class="tool invite" aria-label="@(linkCopied ? "Copied!" : "Copy Room Link")" title="Copy Room Link" @onclick="CopyLink">
-            <Icon Name="link" /><span>@(linkCopied ? "Copied!" : "Invite")</span>
-        </button>
+        @if (Demo != null)
+        {
+            <button type="button" class="tool autoplay" aria-label="Autoplay" aria-pressed="@(autoplay ? "true" : "false")"
+                    title="Automatically vote, reveal and play two rounds" @onclick="ToggleAutoplay">
+                Auto @(autoplay ? "✓" : "–")
+            </button>
+        }
+        else
+        {
+            <button class="tool invite" aria-label="@(linkCopied ? "Copied!" : "Copy Room Link")" title="Copy Room Link" @onclick="CopyLink">
+                <Icon Name="link" /><span>@(linkCopied ? "Copied!" : "Invite")</span>
+            </button>
+        }
         <button class="tool" popovertarget="history" aria-label="History" title="History">
             <Icon Name="history" />
         </button>
@@ -239,9 +249,12 @@ else
                         @if (isModerator)
                         {
                             <form class="start" @onsubmit="StartSession" @onsubmit:preventDefault>
-                                <input @bind="topic" placeholder="Story title (optional)" aria-label="Story title" maxlength="500" />
+                                @if (Demo == null)
+                                {
+                                    <input @bind="topic" placeholder="Story title (optional)" aria-label="Story title" maxlength="500" />
+                                }
                                 <button type="submit" class="primary warm" disabled="@isProcessingAction">
-                                    @(revealed ? "New Round" : "Start Round") <Icon Name="arrow" />
+                                    @StartLabel <Icon Name="arrow" />
                                 </button>
                             </form>
                         }
@@ -271,7 +284,7 @@ else
                     }
                     else
                     {
-                        <strong>Choose your card</strong> <span class="sr-only">Your vote stays hidden until the reveal.</span>
+                        <strong>@(Demo != null && autoplay ? "Pick a card or watch" : "Choose your card")</strong> <span class="sr-only">Your vote stays hidden until the reveal.</span>
                     }
                 </p>
                 <div class="deck">
@@ -311,7 +324,14 @@ else
             }
             else
             {
-                <p>@(isCountingDown ? countdownLabel : isObserver ? "You’re observing this table." : "Share the room link to invite your team.")</p>
+                @if (Demo != null && !isCountingDown)
+                {
+                    <p>@(autoplay ? "Watch two rounds or pick your own card." : "Vote and reveal the cards at your own pace.")</p>
+                }
+                else
+                {
+                    <p>@(isCountingDown ? countdownLabel : isObserver ? "You’re observing this table." : "Share the room link to invite your team.")</p>
+                }
             }
         </footer>
     </main>

@@ -215,7 +215,42 @@ async function checkJungle(browser, errors, api, url) {
     await page.close();
 }
 
-async function playGame(t, launch) {
+async function playDemo(browser, url, errors) {
+    const page = await newPlayer(browser, errors);
+    await page.setViewportSize({ width: 1440, height: 810 });
+    await page.goto(url + '/demo');
+    await page.getByText('Start demo').waitFor();
+    assert.equal(await page.locator('[data-seat]').count(), 12);
+    await preview(page, 'demo');
+    await page.getByText('Start demo').click();
+    await page.locator('.mascot.thinking').nth(11).waitFor();
+    await page.getByRole('button', { name: 'Vote 8', exact: true }).click();
+    await page.waitForFunction(() => window.throwsSeen >= 1);
+    await preview(page, 'demo-round');
+    await page.locator('.mascot.voted').nth(11).waitFor({ timeout: 22000 });
+    assert.equal(await page.locator('.mini.face').count(), 0);
+    await page.locator('.mascot.surprise').nth(11).waitFor();
+    assert.equal(await page.locator('.mine .face').innerText(), '8');
+    await page.getByRole('heading', { name: 'Treehouse' }).waitFor();
+    await page.locator('.mascot.cheer').nth(11).waitFor({ timeout: 32000 });
+    assert.equal(await page.locator('.recap .average').innerText(), '5');
+    assert.equal(await page.evaluate(() => window.throwsSeen), 4);
+    await page.getByRole('button', { name: 'Autoplay' }).click();
+    await page.getByText('Play again').click();
+    await page.locator('.mascot.voted').first().waitFor();
+    await page.getByText('Reveal Cards').click();
+    await page.getByText('Next round').waitFor();
+    assert.equal(await page.locator('.mine .face').count(), 0);
+    // Allow the automatic advance deadline to pass with autoplay off.
+    await new Promise(resolve => setTimeout(resolve, 7500));
+    assert.ok(await page.getByText('Next round').isVisible());
+    await page.getByRole('button', { name: 'Autoplay' }).click();
+    await page.getByRole('heading', { name: 'Treehouse' }).waitFor();
+    assert.deepEqual(errors, []);
+    await page.close();
+}
+
+async function playGame(t, launch, demo = false) {
     const cleanup = [];
     t.after(async () => {
         for (const close of cleanup.reverse()) await close();
@@ -223,11 +258,12 @@ async function playGame(t, launch) {
     const root = await mkdtemp(join(tmpdir(), 'poker-browser-'));
     cleanup.push(() => rm(root, { recursive: true, force: true }));
     const api = await startServer(cleanup, 'Api', { ASPNETCORE_CONTENTROOT: root });
-    const url = await startServer(cleanup, 'Client', { ApiBaseUrl: api + '/' });
+    const url = await startServer(cleanup, 'Client', { ApiBaseUrl: api + '/', EnableJungleDemo: String(demo) });
     const browser = await launch(root);
     t.diagnostic('Browser version ' + browser.version());
     cleanup.push(() => browser.close());
     const errors = [];
+    if (demo) return playDemo(browser, url, errors);
     await t.test('Jungle seats, avatars and results for 1, 4 and 12 players', () =>
         checkJungle(browser, errors, api, url));
     const alice = await newPlayer(browser, errors);
@@ -322,6 +358,8 @@ async function playGame(t, launch) {
 const browsers = (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(',');
 for (const name of browsers.map(value => value.trim())) {
     if (!Object.hasOwn(launchers, name)) throw new Error('Unknown browser ' + name);
+    if (process.env.TEST_DEMO)
+        test(`${name} - live demo, manual override and replay`, t => playGame(t, launchers[name], true));
     test(`${name} - rapid throws, JS failure, recovery, vote and moderator change`,
         t => playGame(t, launchers[name]));
 }

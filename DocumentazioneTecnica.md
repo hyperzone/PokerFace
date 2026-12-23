@@ -13,6 +13,18 @@ Aprire [il client](http://localhost:7000) e creare un tavolo. Per simulare un se
 
 Il profilo HTTPS usa le porte 5001 e 7001 e richiede un certificato locale attendibile. In altri ambienti impostare `ApiBaseUrl` nel client. Distribuire insieme client e API. Il metodo SignalR `JoinTableGroup` riceve ora il token del partecipante come secondo parametro. Anche le richieste di lettura dello stato del tavolo e del round richiedono il token.
 
+## Simulazione locale a dodici posti
+
+Per abilitare la pagina [demo](http://localhost:7000/demo), avviare l’API in locale come sopra. Su macOS o Linux usare il seguente comando per il client.
+
+```sh
+EnableJungleDemo=true dotnet run --project src/PokerFace.Client --launch-profile http
+```
+
+La demo richiede l’ambiente Development e un’API su loopback. Ogni apertura interattiva crea un tavolo con un moderatore e undici partecipanti simulati. Per evitare che vengano conteggiati nelle statistiche di altri tavoli, usare un’istanza di sviluppo dedicata.
+
+Con **Start demo** partono due round di circa un minuto complessivo. I partecipanti simulati votano a intervalli diversi e si lanciano oggetti. Se il moderatore non sceglie una carta, **Auto** gioca 5, scopre le carte e avvia il secondo round dopo sette secondi. Nel secondo round gli undici compagni giocano tutti 5. Con **Auto** disattivato si controllano il proprio voto, la rivelazione e il passaggio al round successivo. **Play again** mantiene il gruppo e ripete la sequenza.
+
 ## Test
 
 ### .NET e componenti Blazor
@@ -51,6 +63,8 @@ BROWSERS=chrome,msedge npm --prefix tests/browser test
 Per ogni browser, `tests/browser/throws.test.mjs` avvia due giocatori isolati e due server su porte locali dinamiche. Usa gli stili locali dell'applicazione, controlla il mazzo a larghezze da 320 a 1440 px e prova il titolo della storia, lo storico e le preferenze per le animazioni. Per visualizzare i log di avvio e della partita impostare `DEBUG_TEST=1`.
 
 Una partita separata verifica la disposizione a uno, quattro e dodici posti e la stabilità dei personaggi fra i round. Il moderatore usa il browser e gli altri undici giocatori entrano e votano tramite API. Per salvare le schermate, impostare `PREVIEW_DIR` sul percorso assoluto di una cartella esistente.
+
+Con `TEST_DEMO=1` si aggiunge una prova che segue due round completi, verifica il voto manuale e l’unanimità, poi ripete la partita con **Auto** disattivato e lo riattiva dopo la pausa.
 
 La prova verifica che dopo 1.000 clic ravvicinati i giocatori conservino un solo contesto audio ciascuno. Riapre il menu per 12 lanci, alterna i quattro oggetti e controlla ogni ricezione. Simula inoltre 100 animazioni sul ricevente, verifica il limite di 12 elementi e attende la loro rimozione. Dopo un errore JavaScript simulato il test richiede che riescano un nuovo lancio, i voti, la rivelazione delle carte e l'avvio del round successivo da parte del nuovo moderatore.
 

@@ -1,0 +1,66 @@
+@page "/demo"
+@layout PokerLayout
+@rendermode InteractiveServer
+@inject IWebHostEnvironment Environment
+@inject IConfiguration Configuration
+@inject HttpClient Http
+@inject PokerService Host
+@inject ILoggerFactory Logs
+@implements IAsyncDisposable
+
+<PageTitle>Jungle demo · PokerPlanning</PageTitle>
+
+@if (ready)
+{
+    <Table TableId="@demo!.TableId" Demo="@demo" />
+}
+else
+{
+    <main class="empty-room">
+        <h1>Jungle demo</h1>
+        @if (error != null)
+        {
+            <p role="alert">@error</p>
+            <a href="/">Go home</a>
+        }
+        else
+        {
+            <p role="status">Setting up 12 seats…</p>
+        }
+    </main>
+}
+
+@code {
+    private JungleDemo? demo;
+    private bool ready;
+    private string? error;
+
+    // A prerender or a link preview must never create a table.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        if (!Environment.IsDevelopment() || !Configuration.GetValue<bool>("EnableJungleDemo") ||
+            Http.BaseAddress?.IsLoopback != true)
+        {
+            error = "This demo is only available on a local demo server.";
+        }
+        else
+        {
+            demo = new JungleDemo(Http, Logs);
+            try
+            {
+                await demo.SeatPlayers(Host);
+                ready = true;
+            }
+            catch (Exception ex)
+            {
+                Logs.CreateLogger<Demo>().LogWarning(ex, "Could not start jungle demo");
+                await demo.DisposeAsync();
+                error = "Could not set up the demo. Reload to try again.";
+            }
+        }
+        StateHasChanged();
+    }
+
+    public ValueTask DisposeAsync() => demo?.DisposeAsync() ?? ValueTask.CompletedTask;
+}

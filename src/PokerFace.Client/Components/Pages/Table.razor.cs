@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
+using PokerFace.Client.Services;
 using PokerFace.Shared;
 
 namespace PokerFace.Client.Components.Pages;
@@ -9,6 +10,18 @@ namespace PokerFace.Client.Components.Pages;
 public partial class Table
 {
     [Parameter] public Guid TableId { get; set; }
+
+    [Parameter] public JungleDemo? Demo { get; set; }
+    private TaskCompletionSource? autoPaused;
+    private bool autoplay => autoPaused == null;
+    private string StartLabel => (Demo, session) switch
+    {
+        (null, null) => "Start Round",
+        (null, _) => "New Round",
+        (_, null) => "Start demo",
+        _ => session.SessionNumber % 2 == 1 ? "Next round" : "Play again"
+    };
+    private CancellationTokenSource? demoPhase;
 
     private bool needsToJoin;
     private bool isLoading = true;
@@ -128,6 +141,7 @@ public partial class Table
     private Task HandleConnectionLost() => InvokeAsync(() =>
     {
         if (lifetime.IsCancellationRequested) return;
+        StopDemoPhase();
         StopBeepLoop();
         table = null;
         me = null;
@@ -190,6 +204,7 @@ public partial class Table
             do
             {
                 await PlayEffect("playDing");
+                if (Demo != null) break;
             } while (await timer.WaitForNextTickAsync(token));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -211,6 +226,7 @@ public partial class Table
             session?.SessionNumber > round.SessionNumber ||
             (session?.Id == round.Id && (!session.IsActive || round.IsActive))) return;
 
+        StopDemoPhase();
         StopBeepLoop();
         CloseEmojiMenu();
         isCountingDown = true;
@@ -241,7 +257,66 @@ public partial class Table
                 await PlayEffect("playTrumpet");
         }
         StateHasChanged();
+        if (Demo != null && !token.IsCancellationRequested)
+        {
+            demoPhase = CancellationTokenSource.CreateLinkedTokenSource(token);
+            _ = RunDemoPhase(round, demoPhase.Token);
+        }
     });
+
+    private void ToggleAutoplay()
+    {
+        var paused = autoPaused;
+        autoPaused = paused == null ? new(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+        paused?.TrySetResult();
+    }
+
+    private async Task WaitForAutoplay(CancellationToken token)
+    {
+        while (autoPaused != null) await autoPaused.Task.WaitAsync(token);
+        token.ThrowIfCancellationRequested();
+    }
+
+    private void StopDemoPhase()
+    {
+        demoPhase?.Cancel();
+        demoPhase?.Dispose();
+        demoPhase = null;
+    }
+
+    private async Task RunDemoPhase(SessionDto round, CancellationToken token)
+    {
+        try
+        {
+            if (round.IsActive)
+            {
+                await Demo!.Play(round.SessionNumber, me!.Id, token);
+                await WaitForAutoplay(token);
+                if (myVote == null && !isVoting)
+                {
+                    await CastVote(VoteValues.Five);
+                    StateHasChanged();
+                }
+                await Task.Delay(3500, token);
+                await WaitForAutoplay(token);
+                if (myVote != null && !isVoting) await EndSession();
+            }
+            else if (round.SessionNumber % 2 == 1)
+            {
+                await Task.Delay(7000, token);
+                await WaitForAutoplay(token);
+                await StartSession();
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (token.IsCancellationRequested) return;
+            Logger.LogWarning(ex, "Simulation interrupted");
+            errorMessage = "The demo was interrupted. Reload to try again.";
+            StateHasChanged();
+        }
+    }
 
     private Task HandleEmojiThrown(Guid senderId, Guid targetId, string emoji) => InvokeAsync(() =>
     {
@@ -308,7 +383,13 @@ public partial class Table
         finally { isProcessingAction = false; }
     }
 
-    private Task StartSession() => ChangeSession(() => PokerService.StartSession(TableId, topic.Trim()));
+    private Task StartSession()
+    {
+        var title = Demo == null ? topic.Trim() :
+            session?.SessionNumber % 2 == 1 ? "Treehouse" : "Jungle trail";
+        return ChangeSession(() => PokerService.StartSession(TableId, title));
+    }
+
     private Task EndSession() => ChangeSession(() => PokerService.EndSession(TableId));
 
     private async Task CastVote(string value)
@@ -400,6 +481,7 @@ public partial class Table
 
     public async ValueTask DisposeAsync()
     {
+        StopDemoPhase();
         lifetime.Cancel();
         Unsubscribe();
         StopBeepLoop();

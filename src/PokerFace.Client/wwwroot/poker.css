@@ -219,6 +219,8 @@ body { margin: 0; }
 }
 .bar .tool, .bar .profile { height: 1.8em; min-width: max(44px, 1.94em); padding: 0 .36em; border-radius: .68em; }
 .bar .invite { padding-inline: .65em; }
+.bar .autoplay { font-size: .86em; padding-inline: .55em; }
+.bar .autoplay[aria-pressed=true] { background: linear-gradient(#e4ff83, #a4e32e); border-color: #ecffad; }
 .bar .profile { overflow: hidden; padding: 0; border-radius: 50%; }
 .profile .nickname { display: none; }
 .profile .mascot { width: max(46px, 2em); margin-bottom: .15em; }
