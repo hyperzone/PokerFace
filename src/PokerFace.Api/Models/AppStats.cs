@@ -1,8 +1,10 @@
+using System.Text.Json.Serialization;
+
 namespace PokerFace.Api.Models;
 
 public class AppStats
 {
-    public int TotalTablesCreated { get; set; }
-    public int TotalPlayersConnected { get; set; }
-    public int MaxSimultaneousUsersAtTable { get; set; }
+    [JsonRequired] public int TotalTablesCreated { get; set; }
+    [JsonRequired] public int TotalPlayersConnected { get; set; }
+    [JsonRequired] public int MaxSimultaneousUsersAtTable { get; set; }
 }

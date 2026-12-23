@@ -49,15 +49,7 @@
         </EditForm>
     </div>
 </main>
-<footer class="totals">
-    @if (appStats != null)
-    {
-        <span><b>@appStats.TotalTablesCreated</b> Tables Created</span>
-        <span><b>@appStats.TotalPlayersConnected</b> Total Players</span>
-        <span><b>@appStats.MaxSimultaneousUsersAtTable</b> Max Players per Table</span>
-    }
-    <a href="http://www.simonevitale.it">© 2026 simonevitale.it</a>
-</footer>
+<StatsFooter />
 
 @code {
     private readonly JoinTableRequest player = new();
@@ -66,9 +58,6 @@
     private bool joining;
     private bool isBusy;
     private string? errorMessage;
-    private AppStatsDto? appStats;
-
-    protected override async Task OnInitializedAsync() => appStats = await PokerService.GetAppStatsAsync();
 
     private static string Pressed(bool value) => value ? "true" : "false";
 

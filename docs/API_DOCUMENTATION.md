@@ -15,6 +15,7 @@ API Backend per Planning Poker - Stima collaborativa dei task in stile planningp
 5. [Voti (Votes)](#voti-votes)
 6. [Valori di Voto Validi](#valori-di-voto-validi)
 7. [Codici di Errore](#codici-di-errore)
+8. [Statistiche](#statistiche)
 
 ---
 
@@ -471,3 +472,15 @@ Il ruolo viene scelto al momento del join e non può essere modificato.
 - I token sono generati crittograficamente (256-bit)
 - Ogni token è univoco e associato a un solo utente
 - Non condividere il `moderatorToken` - dà controllo completo sul tavolo
+
+## Statistiche
+
+`GET /api/stats` restituisce tre contatori storici dell'istanza API. L'accesso è pubblico e la risposta non viene memorizzata nella cache.
+
+| Campo | Significato |
+|---|---|
+| `totalTablesCreated` | Tavoli creati con successo |
+| `totalPlayersConnected` | Ingressi cumulativi, inclusi il creatore e gli osservatori. Un nuovo ingresso conta di nuovo, una riconnessione con lo stesso token non incrementa il totale |
+| `maxSimultaneousUsersAtTable` | Record di partecipanti presenti contemporaneamente a un singolo tavolo, osservatori inclusi |
+
+I voti e i cambi di round non incrementano questi valori. Le simulazioni eseguite sulla stessa API rientrano nei conteggi. Se l'API non riesce a caricare lo storico, restituisce `503 Service Unavailable` finché il file non torna leggibile.

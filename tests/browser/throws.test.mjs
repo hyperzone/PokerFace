@@ -272,7 +272,44 @@ async function playDemo(browser, url, errors) {
     await page.close();
 }
 
-async function playGame(t, launch, demo = false) {
+async function checkStatistics(browser, errors, api, url) {
+    const page = await newPlayer(browser, errors);
+    await page.setViewportSize({ width: 1440, height: 810 });
+    await page.goto(url);
+    const values = page.locator('.totals b');
+    await page.waitForFunction(() => document.querySelector('.totals b')?.textContent === '0');
+    assert.deepEqual(await values.allTextContents(), ['0', '0', '0']);
+    const name = page.getByPlaceholder('Enter your name');
+    await name.fill('Sam');
+    const created = await page.request.post(api + '/api/tables', {
+        data: { tableName: 'Sprint', moderatorName: 'Mia' }
+    });
+    assert.ok(created.ok());
+    const { tableId } = await created.json();
+    for (const displayName of ['Lea', 'Leo']) {
+        const joined = await page.request.post(api + '/api/tables/' + tableId + '/participants', {
+            data: { displayName, isObserver: displayName === 'Leo' }
+        });
+        assert.ok(joined.ok());
+    }
+    const stats = await (await page.request.get(api + '/api/stats')).json();
+    assert.deepEqual(stats, { totalTablesCreated: 1, totalPlayersConnected: 3, maxSimultaneousUsersAtTable: 3 });
+    await page.waitForFunction(() => document.querySelector('.totals b')?.textContent === '1');
+    assert.deepEqual(await values.allTextContents(), ['1', '3', '3']);
+    assert.equal(await name.inputValue(), 'Sam');
+    await preview(page, 'stats');
+    for (const width of [320, 390, 704, 768]) {
+        await page.setViewportSize({ width, height: 844 });
+        assert.equal(await values.filter({ visible: true }).count(), 3);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        if (width === 390) await preview(page, 'stats-mobile');
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+}
+
+async function playGame(t, launch, scenario = 'game') {
+    const demo = scenario === 'demo';
     const cleanup = [];
     t.after(async () => {
         for (const close of cleanup.reverse()) await close();
@@ -285,6 +322,7 @@ async function playGame(t, launch, demo = false) {
     t.diagnostic('Browser version ' + browser.version());
     cleanup.push(() => browser.close());
     const errors = [];
+    if (scenario === 'stats') return checkStatistics(browser, errors, api, url);
     if (demo) return playDemo(browser, url, errors);
     await t.test('Felt table, hands and results for 1, 4 and 12 players', () =>
         checkTable(browser, errors, api, url));
@@ -380,8 +418,9 @@ async function playGame(t, launch, demo = false) {
 const browsers = (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(',');
 for (const name of browsers.map(value => value.trim())) {
     if (!Object.hasOwn(launchers, name)) throw new Error('Unknown browser ' + name);
+    test(`${name} - homepage statistics refresh across sessions`, t => playGame(t, launchers[name], 'stats'));
     if (process.env.TEST_DEMO)
-        test(`${name} - live demo, manual override and replay`, t => playGame(t, launchers[name], true));
+        test(`${name} - live demo, manual override and replay`, t => playGame(t, launchers[name], 'demo'));
     test(`${name} - rapid throws, JS failure, recovery, vote and moderator change`,
         t => playGame(t, launchers[name]));
 }

@@ -75,11 +75,11 @@ public class PokerService(HttpClient http)
     public Task EndSession(Guid tableId) =>
         Send(tableId, HttpMethod.Put, "/sessions/current/end");
 
-    public async Task<AppStatsDto?> GetAppStatsAsync()
+    public async Task<AppStatsDto?> GetAppStatsAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            return await http.GetFromJsonAsync<AppStatsDto>("api/stats");
+            return await http.GetFromJsonAsync<AppStatsDto>("api/stats", cancellationToken);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
         {

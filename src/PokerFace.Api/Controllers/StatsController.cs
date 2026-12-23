@@ -16,9 +16,11 @@ public class StatsController : ControllerBase
     }
 
     [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public ActionResult<AppStatsDto> GetStats()
     {
         var stats = _statsService.GetStats();
+        if (stats == null) return StatusCode(StatusCodes.Status503ServiceUnavailable);
         return Ok(new AppStatsDto
         {
             TotalTablesCreated = stats.TotalTablesCreated,

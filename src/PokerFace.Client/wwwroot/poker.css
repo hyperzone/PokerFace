@@ -512,13 +512,38 @@ body { margin: 0; background: #101e20; }
 .poker .primary:disabled, .poker .reveal:disabled { opacity: .65; }
 .poker .totals {
     display: flex;
-    gap: 10px 24px;
+    align-items: center;
     flex-wrap: wrap;
-    padding: 16px 4cqw;
-    font-size: 12px;
+    padding: 18px 4cqw;
+    gap: 12px 20px;
     background: var(--header);
+    border-top: 1px solid #fff2;
+    color: var(--soft);
+    font-size: 12px;
+}
+.poker .metrics, .poker .stats-tools { display: flex; align-items: center; }
+.poker .metrics > div {
+    display: grid;
+    gap: 4px;
+    padding-inline: clamp(18px, 3cqw, 52px);
+    border-left: 1px solid #ffffff24;
+}
+.poker .metrics > div:first-child { padding-left: 0; border-left: none; }
+.poker .metrics > div:last-child { padding-right: 0; }
+.poker .metrics b { color: var(--white); font-size: 25px; line-height: 1.1; letter-spacing: -.04em; }
+.poker .metrics > div:first-child b { color: var(--gold); }
+.poker .stats-tools { gap: 8px; color: var(--gold); }
+.poker .stats-tools button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
     color: var(--soft);
 }
+.poker .stats-tools button:enabled:hover { background: #ffffff10; color: var(--gold); }
+.poker .stats-tools button:disabled { opacity: .5; }
+.poker .stats-tools svg { width: 17px; height: 17px; }
 .poker .totals a { margin-left: auto; text-decoration: none; }
 .poker .drawer {
     inset: 64px 3.6cqw auto auto;
@@ -609,11 +634,16 @@ body { margin: 0; background: #101e20; }
     .poker .tools { gap: 1px; }
     .poker .bar .autoplay { width: 50px; }
     .poker .landing { flex-direction: column; padding: 32px 5cqw; }
-    .poker .intro p, .poker .totals span { display: none; }
+    .poker .intro p { display: none; }
     .poker .sample { margin-bottom: 16px; }
     .poker .sample .tiny { width: 52px; font-size: 30px; border-radius: 6px; border-width: 2px; }
     .poker .sample .sample-face { margin-inline: -10px; }
-    .poker .totals a { margin: auto; }
+    .poker .totals { justify-content: center; gap: 6px; padding: 16px 3cqw 6px; }
+    .poker .metrics { width: 100%; text-align: center; }
+    .poker .metrics > div { flex: 1; min-width: 0; padding: 0; font-size: clamp(11px, 3cqw, 12px); }
+    .poker .metrics b { font-size: 21px; overflow-wrap: anywhere; }
+    .poker .stats-tools { order: 2; }
+    .poker .totals a { margin: 0; }
     .poker .bars { max-height: none; }
 }
 

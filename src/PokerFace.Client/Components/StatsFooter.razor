@@ -1,0 +1,81 @@
+@implements IDisposable
+@inject PokerService PokerService
+
+<footer class="totals">
+    <div class="metrics" role="group" aria-label="All-time statistics">
+        <div title="All tables created">
+            <b>@Number(stats?.TotalTablesCreated)</b>Tables Created
+        </div>
+        <div title="Includes hosts, observers and repeat visits">
+            <b>@Number(stats?.TotalPlayersConnected)</b>Total Joins
+        </div>
+        <div title="Most people at one table at the same time, including observers">
+            <b>@Number(stats?.MaxSimultaneousUsersAtTable)</b>Largest Table
+        </div>
+    </div>
+    <div class="stats-tools">
+        <button type="button" aria-label="Refresh statistics" title="Refresh statistics · Auto-refresh every 10 seconds"
+                disabled="@(refreshing || !RendererInfo.IsInteractive)" @onclick="RefreshAsync">
+            <Icon Name="refresh" />
+        </button>
+        @if (unavailable)
+        {
+            <span role="status">@(stats == null ? "Stats unavailable. Retrying…" : "Showing last known stats. Retrying…")</span>
+        }
+    </div>
+    <a href="http://www.simonevitale.it">© 2026 simonevitale.it</a>
+</footer>
+
+@code {
+    private readonly CancellationTokenSource lifetime = new();
+    private AppStatsDto? stats;
+    private bool refreshing;
+    private bool unavailable;
+
+    private static string Number(int? value) => value?.ToString("N0") ?? "–";
+
+    protected override void OnInitialized()
+    {
+        if (RendererInfo.IsInteractive)
+            _ = PollAsync(lifetime.Token);
+    }
+
+    private async Task PollAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+        try
+        {
+            do
+            {
+                await RefreshAsync();
+                if (token.IsCancellationRequested) return;
+                StateHasChanged();
+            } while (await timer.WaitForNextTickAsync(token));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (refreshing || lifetime.IsCancellationRequested) return;
+        refreshing = true;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(4));
+            var latest = await PokerService.GetAppStatsAsync(timeout.Token);
+            unavailable = latest == null;
+            stats = latest ?? stats;
+        }
+        finally
+        {
+            refreshing = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}

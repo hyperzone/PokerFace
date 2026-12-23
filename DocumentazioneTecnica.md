@@ -62,6 +62,8 @@ BROWSERS=chrome,msedge npm --prefix tests/browser test
 
 Per ogni browser, `tests/browser/throws.test.mjs` avvia due giocatori isolati e due server su porte locali dinamiche. Usa gli stili locali dell'applicazione, controlla il mazzo a larghezze da 320 a 1440 px e prova il titolo della storia, lo storico e le preferenze per le animazioni. Per visualizzare i log di avvio e della partita impostare `DEBUG_TEST=1`.
 
+La prova sulla homepage lascia il modulo aperto mentre un altro utente crea un tavolo e due partecipanti entrano via API. Verifica che i tre contatori si aggiornino senza perdere il nome digitato e restino visibili su schermi stretti.
+
 Una partita separata verifica la disposizione a uno, quattro e dodici posti e la selezione delle carte nel ventaglio e la posizione del pulsante del moderatore. Il moderatore usa il browser e gli altri undici giocatori entrano e votano tramite API. Per salvare le schermate, impostare `PREVIEW_DIR` sul percorso assoluto di una cartella esistente.
 
 Con `TEST_DEMO=1` si aggiunge una prova che segue due round completi, verifica il voto manuale e l’unanimità, poi ripete la partita con **Auto** disattivato e lo riattiva dopo la pausa.
@@ -74,9 +76,16 @@ La prova verifica che dopo 1.000 clic ravvicinati i giocatori conservino un solo
 
 - `TableService` è un singleton. Ogni tavolo ha un blocco di sincronizzazione distinto. Le operazioni di lettura costruiscono copie dei partecipanti e dei voti all'interno dello stesso blocco. Le notifiche di rete avvengono dopo il rilascio del blocco.
 - I tavoli, i token e i round risiedono nella memoria del processo API. Riavviando il processo si perdono le partite. Più istanze indipendenti del server non condividono questi dati.
-- `AppStatsService` conserva i contatori aggregati in `App_Data/stats.json`. Scrive prima un file temporaneo, poi sostituisce quello precedente. Un errore di accesso al file viene registrato e i contatori continuano ad aggiornarsi in memoria.
 - Il moderatore può aprire un solo round alla volta. Un nuovo voto sostituisce il precedente dello stesso giocatore. Gli osservatori non votano. Il server maschera i valori fino alla chiusura del round. Il client esclude le carte speciali dalla media.
 - Alla disconnessione dall'hub, il server attende tre secondi prima di rimuovere il partecipante. Verifica sotto blocco che la connessione sia ancora quella che ha avviato il timer. Se esce il moderatore, il server revoca il suo token e sceglie un nuovo moderatore, dando priorità ai partecipanti connessi. Il tavolo viene eliminato quando esce l'ultimo partecipante.
+
+## Statistiche della homepage
+
+`StatsFooter.razor` legge [i contatori aggregati](docs/API_DOCUMENTATION.md#statistiche) all'apertura della homepage interattiva, ogni 10 secondi e su richiesta. Se la risposta tarda più di 4 secondi o fallisce, il componente segnala il problema e mantiene gli ultimi dati disponibili. Chiudendo la homepage si annullano il timer e le richieste in corso.
+
+`AppStatsService` salva i contatori dell'istanza API in `App_Data/stats.json` sotto la radice dell'applicazione. Il file viene scritto tramite sostituzione atomica ed è escluso dai nuovi pacchetti di pubblicazione. Se il rilascio sostituisce la cartella dell'app, impostare `StatsDirectory` su una directory persistente scrivibile dall'API e trasferirvi il file esistente prima del riavvio. Tenere un backup. Usare un solo processo API per file.
+
+Se lo storico è illeggibile all'avvio, l'API risponde con HTTP 503 per le statistiche e lascia intatto il file. I nuovi ingressi si accumulano in memoria. Ripristinare un file valido prima di riavviare il processo. La lettura successiva combina i nuovi ingressi con lo storico. Se la scrittura fallisce, il processo ritenta al successivo accesso alle statistiche. Le modifiche ancora in memoria si perdono se il processo termina.
 
 ## Client e connessioni
 
