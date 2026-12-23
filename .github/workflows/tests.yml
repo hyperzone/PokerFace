@@ -39,7 +39,8 @@ jobs:
 
   browser:
     name: Playwright / ${{ matrix.browser }}
-    runs-on: ubuntu-24.04
+    # Keep Chromium's sandbox enabled. Ubuntu 24.04 restricts user namespaces for Playwright's binary.
+    runs-on: ${{ matrix.browser == 'chromium' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
