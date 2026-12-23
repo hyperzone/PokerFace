@@ -291,13 +291,8 @@ else
                                     }
                                     @if (isModerator)
                                     {
-                                        <form id="start" class="start" @onsubmit="StartSession" @onsubmit:preventDefault>
-                                            @if (!revealed && Demo == null)
-                                            {
-                                                <input @bind="topic" placeholder="Story title (optional)" aria-label="Story title" maxlength="500" />
-                                            }
-                                            <button type="submit" class="reveal" disabled="@isProcessingAction">@StartLabel</button>
-                                        </form>
+                                        <RoundStart @key="session?.Id" Label="@StartLabel" IsNextRound="revealed"
+                                                    IsDemo="@(Demo != null)" Busy="isProcessingAction" OnStart="StartSession" />
                                     }
                                 }
                             </div>
@@ -322,13 +317,7 @@ else
         {
             <VotingHand Enabled="choosing" Vote="@myVote" Busy="isVoting" OnVote="CastVote" />
         }
-        @if (revealed && !isCountingDown && isModerator && Demo == null)
-        {
-            <label class="next-story">Next story
-                <input form="start" @bind="topic" placeholder="Story title (optional)" aria-label="Story title" maxlength="500" />
-            </label>
-        }
-        else if (Demo != null && session == null && !isCountingDown)
+        @if (Demo != null && session == null && !isCountingDown)
         {
             <p class="demo-hint">@(autoplay ? "Watch two rounds or pick your own card." : "Vote and reveal the cards at your own pace.")</p>
         }

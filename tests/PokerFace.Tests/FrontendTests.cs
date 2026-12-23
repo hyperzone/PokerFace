@@ -157,7 +157,7 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         var guest = Open(bob, id);
         await guest.WaitForElementAsync("[data-seat]", Timeout);
         await host.WaitForAssertionAsync(() => Assert.Equal(2, host.FindAll("[data-seat]").Count), Timeout);
-        await host.Find(".start input").ChangeAsync("  Export CSV  ");
+        await host.Find(".start input").InputAsync("  Export CSV  ");
         await host.Find(".start").SubmitAsync();
         await host.WaitForAssertionAsync(() => Assert.Contains("Voting starting", host.Markup), Timeout);
         Assert.Empty(host.FindAll(".perspective-card"));
@@ -184,6 +184,19 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         Assert.Contains("Round #1", host.Markup);
         alice.JSInterop.VerifyInvoke("pokerEffects.playTrumpet");
         Assert.Empty(guest.FindAll(".perspective-card"));
+        Assert.Empty(guest.FindAll(".title-toggle"));
+        Assert.Empty(host.FindAll(".start input"));
+        await Click(host, ".title-toggle");
+        await host.Find(".start input").InputAsync("Discard this");
+        await Click(host, ".title-toggle");
+        Assert.Empty(host.FindAll(".start input"));
+        await host.Find(".start").SubmitAsync();
+        await host.WaitForAssertionAsync(() =>
+        {
+            var next = api.Tables.GetTable(id)!.CurrentSession!;
+            Assert.True(next.IsActive);
+            Assert.True(string.IsNullOrEmpty(next.Topic));
+        }, Timeout);
     }
 
     [Theory]

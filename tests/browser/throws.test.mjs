@@ -192,9 +192,21 @@ async function checkTable(browser, errors, api, url) {
         await page.setViewportSize({ width, height: 800 });
         await checkSeats(page);
     }
-    await page.getByLabel('Story title').fill('Dark mode');
-    await page.getByText('New round').click();
+    const title = page.getByLabel('Story title', { exact: true });
+    const addTitle = page.getByRole('button', { name: 'Add story title' });
+    assert.equal(await title.count(), 0);
+    await addTitle.click();
+    await page.waitForFunction(() => document.activeElement.matches('.start input'));
+    await title.fill('Discard this');
+    await title.press('Escape');
+    await addTitle.waitFor();
+    assert.equal(await title.count(), 0);
+    await addTitle.click();
+    assert.equal(await title.inputValue(), '');
+    await title.fill('  Dark mode  ');
+    await title.press('Enter');
     await page.locator('.perspective-card').first().waitFor();
+    await page.getByRole('heading', { name: 'Dark mode', exact: true }).waitFor();
     for (const name of ['Max', 'Zoe', 'Ben', 'Tom', 'Nina', 'Noa', 'Ari', 'Pip']) players.push(await addPlayer(name));
 
     const before = await names();
@@ -228,11 +240,20 @@ async function checkTable(browser, errors, api, url) {
     assert.equal((await page.locator('.choice').boundingBox()).height, 0);
     await preview(page, 'results');
     assert.equal(await page.locator('.me .shown').innerText(), '5');
-    for (const width of [320, 390, 768, 820, 1440]) {
+    assert.equal(await title.count(), 0);
+    for (const width of [320, 390, 705, 768, 820, 1440]) {
         await page.setViewportSize({ width, height: 800 });
         await checkSeats(page);
         if (width === 390) await preview(page, 'results-mobile');
+        await addTitle.click();
+        await title.fill('Export to CSV');
+        await checkSeats(page);
+        if ([390, 705, 1440].includes(width)) await preview(page, 'next-story-' + width);
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     }
+    await page.getByRole('button', { name: 'New round' }).click();
+    await page.locator('.perspective-card').first().waitFor();
+    assert.equal(await page.locator('.story h2').innerText(), 'Planning poker');
     await page.close();
 }
 

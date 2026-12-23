@@ -417,14 +417,34 @@ body { margin: 0; background: #101e20; }
 .poker .seat:nth-child(6) { --angle: 7deg; }
 .poker .south .tiny:not(.pending) { transform: rotate(calc(-1 * var(--angle, 0deg))); }
 .poker .countdown { font: 700 36px/45px Georgia, serif; color: #ffe1a0; }
-.poker .next-story, .poker .demo-hint, .poker .choice { grid-column: 1; grid-row: 3; }
-.poker .next-story, .poker .demo-hint { margin: 10px auto 0; color: var(--soft); width: min(360px, 92%); }
+.poker .demo-hint, .poker .choice { grid-column: 1; grid-row: 3; }
+.poker .demo-hint { margin: 10px auto 0; color: var(--soft); width: min(360px, 92%); }
 .poker .demo-hint { text-align: center; }
 .poker .start { justify-items: center; gap: 12px; width: 100%; }
 .poker .middle.lobby { grid-template-columns: 1fr min(64cqw, 310px) 1fr; }
 .poker .lobby .center { width: 100%; }
 .poker .lobby:has(input) .sweep { margin-top: 58px; }
-.poker .lobby input::placeholder { color: #b4c6bf; }
+.poker .start input::placeholder { color: #b4c6bf; }
+.poker .start:has(.title-toggle) { row-gap: 0; }
+.poker .start:has(.title-toggle) input { margin-bottom: 10px; }
+.poker .title-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 40px;
+    padding: 3px 8px 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff3d4;
+}
+.poker .title-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
+.poker .middle:has(.title-toggle):has(input) {
+    grid-template-columns: 1fr clamp(210px, 24cqw, 310px) 1fr;
+}
+.poker .center:has(.title-toggle) { width: 100%; min-width: 0; }
+/* Balance the link below the button so New round lines up with Reveal cards. */
+.poker .center:has(.title-toggle[aria-expanded=false]) { padding-top: 40px; }
 
 .poker .bars { max-height: 150px; overflow: auto; }
 .poker .tally { min-width: 0; }
@@ -605,6 +625,14 @@ body { margin: 0; background: #101e20; }
     .poker .bar button { width: 38px; justify-content: center; }
     .poker .middle { grid-template-columns: 1fr 142px 1fr; min-height: 87px; margin-inline: 4%; }
     .poker button.reveal { font-size: 13px; min-width: 140px; padding-inline: 12px; }
+    .poker .middle:has(.title-toggle):has(input) { grid-template-columns: 1fr; }
+    .poker .center:has(.title-toggle) {
+        grid-column: 1/-1;
+        justify-self: center;
+        max-width: 310px;
+        padding-top: 0;
+    }
+    .poker .title-toggle { min-height: 44px; }
     .poker .stats { grid-column: 1/-1; grid-row: 2; margin: 5px 3%; }
     .poker .stats span { font-size: 12px; }
     .poker .bars { grid-column: 1/-1; grid-row: 3; padding: 0; margin: 2px 8% 8px; }
@@ -630,7 +658,7 @@ body { margin: 0; background: #101e20; }
     .poker .deck button:after { display: none; }
     .poker .game { grid-template-rows: auto 1fr min(38cqw, 200px); }
     .poker .game.reduced:not(:has(.countdown)) { grid-template-rows: auto 1fr auto; }
-    .poker .next-story, .poker .demo-hint { margin: 0 auto 22px; }
+    .poker .demo-hint { margin: 0 auto 22px; }
     .poker .tools { gap: 1px; }
     .poker .bar .autoplay { width: 50px; }
     .poker .landing { flex-direction: column; padding: 32px 5cqw; }

@@ -1,0 +1,57 @@
+<form class="start" @onsubmit="Submit" @onsubmit:preventDefault @onkeydown="HandleKey">
+    @if (!IsDemo && (!IsNextRound || editing))
+    {
+        <input @ref="titleField" @bind="title" @bind:event="oninput" placeholder="Story title (optional)"
+               aria-label="Story title" maxlength="500" disabled="@Busy" />
+    }
+    <button type="submit" class="reveal" disabled="@Busy">@Label</button>
+    @if (IsNextRound && !IsDemo)
+    {
+        <button type="button" class="title-toggle" @ref="toggle" aria-expanded="@(editing ? "true" : "false")"
+                disabled="@Busy" @onclick="ToggleTitle">
+            @if (editing)
+            {
+                <span>Cancel</span>
+            }
+            else
+            {
+                <span aria-hidden="true">+</span> <span>Add story title</span>
+            }
+        </button>
+    }
+</form>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public bool IsNextRound { get; set; }
+    [Parameter] public bool IsDemo { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<string> OnStart { get; set; }
+
+    private string title = "";
+    private bool editing;
+    private bool moveFocus;
+    private ElementReference titleField;
+    private ElementReference toggle;
+
+    private Task Submit() => OnStart.InvokeAsync(title.Trim());
+
+    private void ToggleTitle()
+    {
+        editing = !editing;
+        if (!editing) title = "";
+        moveFocus = true;
+    }
+
+    private void HandleKey(KeyboardEventArgs e)
+    {
+        if (editing && e.Key == "Escape") ToggleTitle();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!moveFocus) return;
+        moveFocus = false;
+        await (editing ? titleField : toggle).FocusAsync();
+    }
+}

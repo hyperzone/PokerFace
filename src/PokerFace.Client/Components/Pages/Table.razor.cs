@@ -35,7 +35,6 @@ public partial class Table
     private bool isModerator => me?.IsModerator == true;
     private bool isObserver => me?.IsObserver != false;
     private string? myVote;
-    private string topic = "";
     private bool soundEnabled = true;
     private bool motionEnabled = true;
     private bool isProcessingAction;
@@ -247,7 +246,6 @@ public partial class Table
         if (table != originalTable || token.IsCancellationRequested) return;
         session = round;
         table.CurrentSession = round;
-        topic = "";
         myVote = null;
         foreach (var p in table.Participants) p.HasVoted = false;
         if (!round.IsActive && !table.PreviousSessions.Exists(s => s.Id == round.Id))
@@ -383,9 +381,9 @@ public partial class Table
         finally { isProcessingAction = false; }
     }
 
-    private Task StartSession()
+    private Task StartSession(string topic = "")
     {
-        var title = Demo == null ? topic.Trim() :
+        var title = Demo == null ? topic :
             session?.SessionNumber % 2 == 1 ? "Export to CSV" : "Google sign-in";
         return ChangeSession(() => PokerService.StartSession(TableId, title));
     }
