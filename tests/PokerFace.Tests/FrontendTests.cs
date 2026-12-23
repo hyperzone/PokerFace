@@ -207,6 +207,48 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
     }
 
     [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 3)]
+    public async Task ResultsKeepTheOriginalVoteCountUntilTheNextRound(bool guestLeaves, int nextVoters)
+    {
+        await using var alice = Player();
+        await using var bob = Player();
+        await using var chris = Player();
+        var id = await Create(alice);
+        var guest = await Service(bob).JoinTable(id, new() { DisplayName = "Bob" });
+        api.Tables.StartSession(id, "Story");
+        await Service(alice).Vote(id, "3");
+        await Service(bob).Vote(id, "5");
+        api.Tables.EndSession(id);
+
+        var host = Open(alice, id);
+        await host.WaitForElementAsync(".revote", Timeout);
+        if (guestLeaves)
+        {
+            var other = Open(bob, id);
+            await other.WaitForElementAsync($"[data-seat='{guest.ParticipantId}']", Timeout);
+            await bob.DisposeComponentsAsync();
+        }
+        else
+        {
+            await Service(chris).JoinTable(id, new() { DisplayName = "Chris" });
+        }
+
+        await host.WaitForAssertionAsync(() => Assert.Equal(nextVoters, host.FindAll("[data-seat]").Count), Timeout);
+        Assert.Contains("2 / 2 votes", host.Find(".progress").TextContent);
+        var progress = host.Find(".progress progress");
+        Assert.Equal("2", progress.GetAttribute("max"));
+        Assert.Equal("2", progress.GetAttribute("value"));
+        Assert.Equal("4", host.Find("section .average").TextContent.Trim());
+        Assert.Equal(2, host.FindAll("#history .history-vote").Count);
+
+        await host.Find(".start").SubmitAsync();
+        await host.WaitForAssertionAsync(() =>
+            Assert.Contains($"0 / {nextVoters} voted", host.Find(".progress").TextContent), Timeout);
+        Assert.Empty(host.FindAll(".reveal"));
+    }
+
+    [Theory]
     [InlineData("coffee", "?", "-", "Range –")]
     [InlineData("coffee", "13", "13", "Range 13")]
     [InlineData("3", "5", "4", "Range 3–5")]

@@ -62,6 +62,8 @@ else
     var active = session?.IsActive == true;
     var revealed = session is { IsActive: false, EndedAt: not null };
     var voted = revealed ? session!.Votes.Count : seated.Count(p => p.HasVoted);
+    // Every voter must have played at reveal. Later seat changes belong to the next round.
+    var totalVoters = revealed ? voted : seated.Count;
     var choosing = active && !isObserver && !isCountingDown;
 
     <header class="bar">
@@ -199,8 +201,8 @@ else
             <div class="count progress" role="status">
                 @if (session != null)
                 {
-                    <b>@voted / @seated.Count</b>@(revealed ? " votes" : " voted")
-                    <progress class="track" max="@Math.Max(1, seated.Count)" value="@voted" aria-label="Votes received"></progress>
+                    <b>@voted / @totalVoters</b>@(revealed ? " votes" : " voted")
+                    <progress class="track" max="@Math.Max(1, totalVoters)" value="@voted" aria-label="Votes received"></progress>
                 }
                 else
                 {
