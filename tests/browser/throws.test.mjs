@@ -174,10 +174,14 @@ async function checkTable(browser, errors, api, url) {
         }
     }
     for (const name of ['Mia', 'Leo', 'Liv']) players.push(await addPlayer(name));
-    await page.getByLabel('Story title').fill('Google sign-in');
+    const title = page.getByLabel('Story title', { exact: true });
+    const addTitle = page.getByRole('button', { name: 'Add story title' });
+    assert.equal(await title.count(), 0);
+    await addTitle.waitFor();
     await page.getByText('Start round').click();
     await page.locator('.perspective-card').first().waitFor();
     await checkSeats(page);
+    assert.equal(await page.locator('.story h2').innerText(), 'Planning poker');
     await preview(page, 'four');
     const names = () => page.locator('[data-seat] .chip').evaluateAll(nodes => nodes.map(n => n.title));
     const original = await names();
@@ -192,8 +196,6 @@ async function checkTable(browser, errors, api, url) {
         await page.setViewportSize({ width, height: 800 });
         await checkSeats(page);
     }
-    const title = page.getByLabel('Story title', { exact: true });
-    const addTitle = page.getByRole('button', { name: 'Add story title' });
     assert.equal(await title.count(), 0);
     await addTitle.click();
     await page.waitForFunction(() => document.activeElement.matches('.start input'));
@@ -365,8 +367,21 @@ async function playGame(t, launch, scenario = 'game') {
     const identities = page => page.locator('[data-seat]').evaluateAll(seats =>
         Object.fromEntries(seats.map(seat => [seat.dataset.seat, seat.querySelector('.chip').title])));
     assert.deepEqual(await identities(alice), await identities(bob));
-    await alice.getByLabel('Story title').fill('Export CSV');
-    await alice.getByText('Start round').click();
+    const addTitle = alice.getByRole('button', { name: 'Add story title' });
+    const story = alice.getByLabel('Story title', { exact: true });
+    await addTitle.click();
+    await alice.waitForFunction(() => document.activeElement.matches('.start input'));
+    await story.fill('Export CSV');
+    await preview(alice, 'lobby-title');
+    for (const width of [320, 390]) {
+        await alice.setViewportSize({ width, height: 844 });
+        await checkSeats(alice);
+        const count = await alice.locator('.count > span').boundingBox();
+        assert.ok(count.x + count.width <= width, 'Lobby counter clipped at ' + width);
+        await preview(alice, 'lobby-title-' + width);
+    }
+    await story.press('Enter');
+    await alice.setViewportSize({ width: 1440, height: 1080 });
     for (const page of [alice, bob]) await page.locator('.perspective-card').first().waitFor();
     await bob.getByRole('heading', { name: 'Export CSV' }).waitFor();
     for (const width of [320, 390, 768, 820, 1440]) await checkLayout(bob, width);

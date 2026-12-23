@@ -88,6 +88,7 @@ body { margin: 0; background: #101e20; }
     letter-spacing: -.042em;
 }
 .poker .count { color: var(--soft); font-size: 13px; white-space: nowrap; width: clamp(100px, 16cqw, 180px); flex: none; }
+.poker .count:has(> span) { width: auto; }
 .poker .count b { font-size: 16px; color: var(--white); font-weight: 650; }
 .poker .track { height: 5px; margin-top: 8px; background: #ffffff24; border-radius: 6px; overflow: hidden; }
 .poker button.reveal {
@@ -421,9 +422,8 @@ body { margin: 0; background: #101e20; }
 .poker .demo-hint { margin: 10px auto 0; color: var(--soft); width: min(360px, 92%); }
 .poker .demo-hint { text-align: center; }
 .poker .start { justify-items: center; gap: 12px; width: 100%; }
-.poker .middle.lobby { grid-template-columns: 1fr min(64cqw, 310px) 1fr; }
-.poker .lobby .center { width: 100%; }
-.poker .lobby:has(input) .sweep { margin-top: 58px; }
+.poker .lobby .sweep { margin-top: 0; }
+.poker .lobby:has(input) .sweep { margin-top: 16px; }
 .poker .start input::placeholder { color: #b4c6bf; }
 .poker .start:has(.title-toggle) { row-gap: 0; }
 .poker .start:has(.title-toggle) input { margin-bottom: 10px; }
@@ -439,11 +439,11 @@ body { margin: 0; background: #101e20; }
     color: #fff3d4;
 }
 .poker .title-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
-.poker .middle:has(.title-toggle):has(input) {
+.poker .middle:has(.start input) {
     grid-template-columns: 1fr clamp(210px, 24cqw, 310px) 1fr;
 }
 .poker .center:has(.title-toggle) { width: 100%; min-width: 0; }
-/* Balance the link below the button so New round lines up with Reveal cards. */
+/* Keep the main button centered when the title field is collapsed. */
 .poker .center:has(.title-toggle[aria-expanded=false]) { padding-top: 40px; }
 
 .poker .bars { max-height: 150px; overflow: auto; }
@@ -625,8 +625,9 @@ body { margin: 0; background: #101e20; }
     .poker .bar button { width: 38px; justify-content: center; }
     .poker .middle { grid-template-columns: 1fr 142px 1fr; min-height: 87px; margin-inline: 4%; }
     .poker button.reveal { font-size: 13px; min-width: 140px; padding-inline: 12px; }
-    .poker .middle:has(.title-toggle):has(input) { grid-template-columns: 1fr; }
-    .poker .center:has(.title-toggle) {
+    .poker .middle:has(.start input) { grid-template-columns: 1fr; }
+    .poker .lobby:has(input) .sweep { display: none; }
+    .poker .center:has(.start input) {
         grid-column: 1/-1;
         justify-self: center;
         max-width: 310px;

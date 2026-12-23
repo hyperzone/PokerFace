@@ -157,6 +157,9 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         var guest = Open(bob, id);
         await guest.WaitForElementAsync("[data-seat]", Timeout);
         await host.WaitForAssertionAsync(() => Assert.Equal(2, host.FindAll("[data-seat]").Count), Timeout);
+        Assert.Empty(host.FindAll(".start input"));
+        Assert.Empty(guest.FindAll(".title-toggle"));
+        await Click(host, ".title-toggle");
         await host.Find(".start input").InputAsync("  Export CSV  ");
         await host.Find(".start").SubmitAsync();
         await host.WaitForAssertionAsync(() => Assert.Contains("Voting starting", host.Markup), Timeout);

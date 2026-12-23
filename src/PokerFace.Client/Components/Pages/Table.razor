@@ -291,7 +291,7 @@ else
                                     }
                                     @if (isModerator)
                                     {
-                                        <RoundStart @key="session?.Id" Label="@StartLabel" IsNextRound="revealed"
+                                        <RoundStart @key="session?.Id" Label="@StartLabel"
                                                     IsDemo="@(Demo != null)" Busy="isProcessingAction" OnStart="StartSession" />
                                     }
                                 }
