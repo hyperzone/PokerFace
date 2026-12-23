@@ -159,7 +159,7 @@ public class TablesController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(ex.Message);
+            return Conflict(ex.Message);
         }
         catch (System.Collections.Generic.KeyNotFoundException)
         {

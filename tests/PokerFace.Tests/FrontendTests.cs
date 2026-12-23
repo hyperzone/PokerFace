@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Configuration;
@@ -169,8 +170,11 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         Assert.DoesNotContain("Reveal cards", guest.Markup);
         Assert.Contains("Export CSV", guest.Find(".story").TextContent);
         Assert.Contains("0 / 2 voted", host.Find(".progress").TextContent);
+        Assert.DoesNotContain("Reveal cards", host.Markup);
         await Vote(guest, "5");
         await Vote(guest, "8");
+        await host.WaitForElementAsync(".tiny.closed", Timeout);
+        Assert.DoesNotContain("Reveal cards", host.Markup);
         await Vote(host, "8");
         await host.WaitForAssertionAsync(() => Assert.Equal(2, host.FindAll(".tiny.closed").Count), Timeout);
         Assert.Contains("2 / 2 voted", host.Find(".progress").TextContent);
@@ -270,7 +274,9 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         await circuit.OnConnectionUpAsync(null!, CancellationToken.None);
         await page.WaitForElementAsync(".perspective-card", Timeout);
         Assert.Contains("Missed story", page.Markup);
-        Assert.Contains("Reveal cards", page.Markup);
+        Assert.DoesNotContain("Reveal cards", page.Markup);
+        await Vote(page, "5");
+        await page.WaitForElementAsync(".reveal", Timeout);
         Assert.Equal(Service(ctx).CurrentParticipantId, Assert.Single(api.Tables.GetTable(id)!.Participants).Id);
     }
 
@@ -299,6 +305,32 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
     }
 
     [Fact]
+    public async Task LateJoinBlocksAStaleRevealUntilNewVoterPlays()
+    {
+        await using var ctx = Player();
+        var id = await Create(ctx);
+        api.Tables.StartSession(id, "Story");
+        var page = Open(ctx, id);
+        await page.WaitForElementAsync(".perspective-card", Timeout);
+        await Vote(page, "5");
+        await page.WaitForElementAsync(".reveal", Timeout);
+
+        // Simulate a join committed before the moderator receives the SignalR notification.
+        using var http = api.CreateClient();
+        var bob = api.Tables.JoinTable(id, new() { DisplayName = "Bob" });
+        await Click(page, ".reveal");
+        await page.WaitForAssertionAsync(() => Assert.Contains("1 / 2 voted", page.Find(".progress").TextContent), Timeout);
+        Assert.Empty(page.FindAll(".reveal"));
+        Assert.Empty(page.FindAll(".tiny.shown"));
+        Assert.True(api.Tables.GetTable(id)!.CurrentSession!.IsActive);
+
+        http.DefaultRequestHeaders.Add("X-Participant-Token", bob.Token);
+        using var result = await http.PostAsJsonAsync($"api/tables/{id}/sessions/current/votes", new VoteRequest { Value = "?" });
+        result.EnsureSuccessStatusCode();
+        await page.WaitForElementAsync(".reveal", Timeout);
+    }
+
+    [Fact]
     public async Task RejectedVoteIsReportedAndDoesNotShowSuccess()
     {
         await using var ctx = Player();
@@ -306,7 +338,8 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
         api.Tables.StartSession(id, "Story");
         var page = Open(ctx, id);
         await page.WaitForElementAsync(".perspective-card", Timeout);
-        // End the round before the click reaches the API, without notifying this page.
+        // Complete the vote on the server without notifying this page.
+        api.Tables.Vote(id, Service(ctx).CurrentParticipantId!.Value, "3");
         api.Tables.EndSession(id);
         await Click(page, ".perspective-card");
         Assert.Contains("Your vote was not recorded", page.Find("[role=alert]").TextContent);

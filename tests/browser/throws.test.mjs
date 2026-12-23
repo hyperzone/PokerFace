@@ -173,7 +173,7 @@ async function checkTable(browser, errors, api, url) {
             assert.ok(vote.ok());
         }
     }
-    for (const name of ['Mia', 'Leo', 'Liv']) players.push(await addPlayer(name));
+    for (const name of ['Mia', 'Leo']) players.push(await addPlayer(name));
     const title = page.getByLabel('Story title', { exact: true });
     const addTitle = page.getByRole('button', { name: 'Add story title' });
     assert.equal(await title.count(), 0);
@@ -182,11 +182,17 @@ async function checkTable(browser, errors, api, url) {
     await page.locator('.perspective-card').first().waitFor();
     await checkSeats(page);
     assert.equal(await page.locator('.story h2').innerText(), 'Planning poker');
+    const revealCards = page.getByRole('button', { name: 'Reveal cards' });
+    assert.equal(await revealCards.count(), 0);
+    await voteAll();
+    await page.getByRole('button', { name: 'Vote 5', exact: true }).click();
+    await revealCards.waitFor();
+    players.push(await addPlayer('Liv'));
+    assert.equal(await revealCards.count(), 0);
     await preview(page, 'four');
     const names = () => page.locator('[data-seat] .chip').evaluateAll(nodes => nodes.map(n => n.title));
     const original = await names();
     await voteAll();
-    await page.getByRole('button', { name: 'Vote 5', exact: true }).click();
     await page.locator('.tiny.closed').nth(3).waitFor();
     await page.getByText('Reveal cards').click();
     await page.locator('.tiny.shown').nth(3).waitFor();
@@ -217,6 +223,7 @@ async function checkTable(browser, errors, api, url) {
     assert.deepEqual(original.filter(name => before.includes(name)), original);
     await voteAll(['5', '3', '5', '8', '5']);
     await page.locator('.tiny.closed').nth(10).waitFor();
+    assert.equal(await revealCards.count(), 0);
     await preview(page, 'table');
     await checkLayout(page, 1280, 640);
     await checkLayout(page, 320, 568);
@@ -285,10 +292,12 @@ async function playDemo(browser, url, errors) {
     assert.equal(await page.evaluate(() => window.throwsSeen), 4);
     await page.getByRole('button', { name: 'Autoplay' }).click();
     await page.getByText('Play again').click();
-    await page.locator('.tiny.closed').first().waitFor();
+    await page.locator('.tiny.closed').nth(10).waitFor({ timeout: 25000 });
+    assert.equal(await page.getByText('Reveal cards').count(), 0);
+    await page.getByRole('button', { name: 'Vote 8', exact: true }).click();
     await page.getByText('Reveal cards').click();
     await page.getByText('Next round').waitFor();
-    assert.equal(await page.locator('.me .shown').count(), 0);
+    assert.equal(await page.locator('.me .shown').innerText(), '8');
     // Allow the automatic advance deadline to pass with autoplay off.
     await new Promise(resolve => setTimeout(resolve, 7500));
     assert.ok(await page.getByText('Next round').isVisible());
@@ -442,8 +451,11 @@ async function playGame(t, launch, scenario = 'game') {
     await burst(alice, 1);
     await bob.waitForFunction(count => window.throwsSeen > count, prior);
     await alice.getByRole('button', { name: 'Vote 3', exact: true }).click();
+    await alice.locator('.me .closed').waitFor();
+    assert.equal(await alice.getByText('Reveal cards').count(), 0);
     await bob.getByRole('button', { name: 'Vote 5', exact: true }).click();
     await alice.locator('.tiny.closed').nth(1).waitFor();
+    assert.equal(await bob.getByText('Reveal cards').count(), 0);
     await alice.locator('button:has-text("Reveal cards")').click();
     for (const page of [alice, bob]) await page.getByText('Vote Distribution').waitFor();
     assert.equal(await bob.locator('.revote').count(), 0);

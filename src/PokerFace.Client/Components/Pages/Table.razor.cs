@@ -181,10 +181,13 @@ public partial class Table
         foreach (var p in t.Participants) p.IsModerator = p.Id == id;
     });
 
+    private bool AllVoted => session?.IsActive == true && table != null &&
+        table.Participants.Exists(p => !p.IsObserver) &&
+        !table.Participants.Exists(p => !p.IsObserver && !p.HasVoted);
+
     private void CheckAllVoted()
     {
-        if (session?.IsActive != true || table == null || !table.Participants.Exists(p => !p.IsObserver) ||
-            table.Participants.Exists(p => !p.IsObserver && !p.HasVoted))
+        if (!AllVoted)
         {
             StopBeepLoop();
             return;
@@ -390,7 +393,19 @@ public partial class Table
 
     private Task Revote(Guid sessionId) => ChangeSession(() => PokerService.Revote(TableId, sessionId));
 
-    private Task EndSession() => ChangeSession(() => PokerService.EndSession(TableId));
+    private Task EndSession() => ChangeSession(async () =>
+    {
+        if (!isModerator || !AllVoted) return;
+        try
+        {
+            await PokerService.EndSession(TableId);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            // A new voter may have joined before their notification reached this client.
+            await RefreshTable();
+        }
+    });
 
     private async Task CastVote(string value)
     {

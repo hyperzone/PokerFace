@@ -22,7 +22,8 @@ public class TableTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(Enumerable.Range(0, 16), original.Order());
         Tables.Connect(id, host.ParticipantToken, "old");
         Tables.StartSession(id, "Story");
-        Tables.Vote(id, host.ParticipantId, "5");
+        foreach (var voter in Tables.GetTable(id)!.Participants.Where(p => !p.IsObserver))
+            Tables.Vote(id, voter.Id, "5");
         Tables.EndSession(id);
         Tables.Disconnect(id, host.ParticipantId, "old");
         Tables.Connect(id, host.ParticipantToken, "new");
@@ -35,14 +36,12 @@ public class TableTests(TestApp app) : IClassFixture<TestApp>
     {
         var host = app.CreateTable();
         var id = host.TableId;
-        var guest = Tables.JoinTable(id, new() { DisplayName = "Bob" });
         Tables.StartSession(id, null);
-        var empty = Tables.EndSession(id);
-        Assert.Throws<InvalidOperationException>(() => Tables.StartSession(id, null, empty.Id));
-        Tables.StartSession(id, null);
+        Assert.Throws<InvalidOperationException>(() => Tables.EndSession(id));
         Tables.Vote(id, host.ParticipantId, "5");
         var single = Tables.EndSession(id);
         Assert.Throws<InvalidOperationException>(() => Tables.StartSession(id, null, single.Id));
+        var guest = Tables.JoinTable(id, new() { DisplayName = "Bob" });
         Tables.StartSession(id, "Login");
         Tables.Vote(id, host.ParticipantId, "?");
         Tables.Vote(id, guest.ParticipantId, "8");
@@ -59,7 +58,32 @@ public class TableTests(TestApp app) : IClassFixture<TestApp>
             catch (InvalidOperationException) { }
         });
         Assert.Equal(1, started);
-        Assert.Equal(4, Tables.GetTable(id)!.TotalSessions);
+        Assert.Equal(3, Tables.GetTable(id)!.TotalSessions);
+    }
+
+    [Fact]
+    public void ADisconnectedVoterStillCountsUntilRemovedAndOldVotesCannotCoverAnotherSeat()
+    {
+        var host = app.CreateTable();
+        var id = host.TableId;
+        var bob = Tables.JoinTable(id, new() { DisplayName = "Bob" });
+        Tables.Connect(id, bob.Token, "bob");
+        Tables.StartSession(id, "Story");
+        Tables.Vote(id, host.ParticipantId, "5");
+        Tables.Disconnect(id, bob.ParticipantId, "bob");
+        Assert.Throws<InvalidOperationException>(() => Tables.EndSession(id));
+        Tables.Connect(id, bob.Token, "again");
+        Tables.Vote(id, bob.ParticipantId, "8");
+        Tables.Disconnect(id, bob.ParticipantId, "again");
+        Tables.RemoveDisconnected(id, bob.ParticipantId, "again", out _);
+
+        var late = Tables.JoinTable(id, new() { DisplayName = "Chris" });
+        Tables.Connect(id, late.Token, "late");
+        Assert.Throws<InvalidOperationException>(() => Tables.EndSession(id));
+        Tables.Disconnect(id, late.ParticipantId, "late");
+        Assert.Throws<InvalidOperationException>(() => Tables.EndSession(id));
+        Tables.RemoveDisconnected(id, late.ParticipantId, "late", out _);
+        Assert.False(Tables.EndSession(id).IsActive);
     }
 
     [Fact]
@@ -156,6 +180,8 @@ public class TableTests(TestApp app) : IClassFixture<TestApp>
             Assert.Equal(votes.Count, snapshot.Participants.Count(p => p.HasVoted));
             Assert.All(votes, vote => Assert.Null(vote.Value));
         });
-        Assert.Equal(40, Tables.EndSession(id).Votes.Count);
+        Assert.Throws<InvalidOperationException>(() => Tables.EndSession(id));
+        Tables.Vote(id, Tables.GetTable(id)!.Participants.Single(p => p.IsModerator).Id, "8");
+        Assert.Equal(41, Tables.EndSession(id).Votes.Count);
     }
 }

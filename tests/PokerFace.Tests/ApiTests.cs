@@ -32,14 +32,20 @@ public class ApiTests(TestApp app) : IClassFixture<TestApp>
         var vote = Assert.Single(snapshot.CurrentSession!.Votes);
         Assert.Null(vote.Value);
         Assert.Equal("Robert", vote.ParticipantName);
+        await AssertStatus(HttpStatusCode.Conflict, host.EndSession(id));
+        var stillVoting = await guest.GetTable(id);
+        Assert.True(stillVoting.CurrentSession!.IsActive);
+        Assert.Empty(stillVoting.PreviousSessions);
+        Assert.Null(Assert.Single(stillVoting.CurrentSession.Votes).Value);
+        await host.Vote(id, "5");
         await host.EndSession(id);
         var revealed = await guest.GetTable(id);
-        Assert.Equal("8", Assert.Single(revealed.CurrentSession!.Votes).Value);
+        Assert.Equal("8", revealed.CurrentSession!.Votes.Single(v => v.ParticipantId == bob.ParticipantId).Value);
         await host.StartSession(id, "Next");
         var next = await guest.GetTable(id);
         Assert.Empty(next.CurrentSession!.Votes);
         Assert.Equal(2, next.CurrentSession.SessionNumber);
-        Assert.Equal("8", Assert.Single(Assert.Single(next.PreviousSessions).Votes).Value);
+        Assert.Equal("8", Assert.Single(next.PreviousSessions).Votes.Single(v => v.ParticipantId == bob.ParticipantId).Value);
         Assert.DoesNotContain(next.Participants, p => p.HasVoted);
     }
 
@@ -72,6 +78,7 @@ public class ApiTests(TestApp app) : IClassFixture<TestApp>
             await host.Vote(id, "5");
             var pending = (await guest.GetTable(id)).CurrentSession!;
             Assert.Null(Assert.Single(pending.Votes).Value);
+            await AssertStatus(HttpStatusCode.Conflict, host.EndSession(id));
             await guest.Vote(id, attempt == 3 ? "5" : "8");
             Assert.False((await guest.GetTable(id)).CurrentSession!.CanRevote);
             await AssertStatus(HttpStatusCode.Conflict, host.Revote(id, active.Id));
@@ -97,6 +104,22 @@ public class ApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal([3, 2, 1], next.PreviousSessions.Select(s => s.AttemptNumber));
         Assert.Equal(["5", "8", "8"], next.PreviousSessions.Select(s =>
             s.Votes.Single(v => v.ParticipantName == "Bob").Value));
+    }
+
+    [Fact]
+    public async Task ObserverModeratorNeedsAtLeastOneVoterAndDoesNotNeedToVote()
+    {
+        using var http = app.CreateClient();
+        var host = new PokerService(http);
+        var guest = new PokerService(http);
+        var id = (await host.CreateTable(new() { TableName = "Test", ModeratorName = "Alice", IsObserver = true })).TableId;
+        await host.StartSession(id, "Story");
+        await AssertStatus(HttpStatusCode.Conflict, host.EndSession(id));
+        await guest.JoinTable(id, new() { DisplayName = "Bob" });
+        await AssertStatus(HttpStatusCode.Conflict, host.EndSession(id));
+        await guest.Vote(id, "?");
+        await host.EndSession(id);
+        Assert.Equal("?", Assert.Single((await host.GetTable(id)).CurrentSession!.Votes).Value);
     }
 
     [Fact]

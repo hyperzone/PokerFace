@@ -346,7 +346,9 @@ Se manca una sessione attiva, il server risponde con `404 Not Found`. Lo stato d
 
 ### Termina Sessione di Voto
 
-Termina la sessione corrente e rivela i voti. Solo il moderatore può farlo.
+Il moderatore può rivelare le carte solo se è presente almeno un votante e ogni votante ha giocato una carta. Gli osservatori sono esclusi. Le carte speciali valgono come voto. La verifica include chi entra a votazione iniziata e chi è ancora nel periodo di riconnessione.
+
+Se mancano voti o non c’è un round attivo, l’API risponde con `409 Conflict`. Un tentativo di chiusura prematuro lascia aperto il round, mantiene i valori nascosti e non genera l’evento `SessionEnded`.
 
 **Endpoint:** `PUT /api/tables/{tableId}/sessions/current/end`
 

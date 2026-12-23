@@ -209,6 +209,12 @@ public class TableService(AppStatsService stats, TimeProvider clock) : ITableSer
             var session = table.CurrentSession;
             if (session == null) throw new InvalidOperationException("No active session");
 
+            // Check the current seats under the same lock as joins, votes and departures.
+            var voted = session.Votes.Select(v => v.ParticipantId).ToHashSet();
+            if (!table.Participants.Exists(p => !p.IsObserver) ||
+                table.Participants.Exists(p => !p.IsObserver && !voted.Contains(p.Id)))
+                throw new InvalidOperationException("Waiting for all voters to play a card.");
+
             session.IsActive = false;
             session.EndedAt = DateTime.UtcNow;
 
