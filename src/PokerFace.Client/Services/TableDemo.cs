@@ -3,16 +3,16 @@ using PokerFace.Shared;
 namespace PokerFace.Client.Services;
 
 // Each guest has its own participant token and hub connection, just like a browser.
-public sealed class JungleDemo(HttpClient http, ILoggerFactory logs) : IAsyncDisposable
+public sealed class TableDemo(HttpClient http, ILoggerFactory logs) : IAsyncDisposable
 {
     private static readonly string[] Names = ["Mia", "Leo", "Nina", "Tom", "Ari", "Liv", "Sam", "Zoe", "Max", "Ben", "Noa"];
-    private static readonly string[] Estimates = ["3", "8", "5", "3", "5", "8", "5", "13", "3", "8", "5"];
+    private static readonly string[] Estimates = ["3", "5", "8", "5", "5", "5", "3", "5", "8", "5", "5"];
     private readonly List<(PokerService Player, PokerRealTimeService Hub)> guests = [];
     public Guid TableId { get; private set; }
 
     public async Task SeatPlayers(PokerService host)
     {
-        var table = await host.CreateTable(new() { TableName = "Jungle demo", ModeratorName = "You" });
+        var table = await host.CreateTable(new() { TableName = "Sprint 24", ModeratorName = "Scout V" });
         TableId = table.TableId;
         var url = new Uri(http.BaseAddress!, "pokerhub").ToString();
         foreach (var name in Names)
@@ -31,7 +31,7 @@ public sealed class JungleDemo(HttpClient http, ILoggerFactory logs) : IAsyncDis
         Random.Shared.Shuffle(order);
         for (var i = 0; i < order.Length; i++)
         {
-            // Leave time for the first voters' waiting expression before the last vote.
+            // Vary the pace so the demo shows both pending and submitted votes.
             await Task.Delay(i switch { 0 => 1900, 5 => 2250, 10 => 3300, _ => 1200 }, token);
             var (player, hub) = order[i];
             await player.Vote(TableId, round % 2 == 1 ? Estimates[i] : VoteValues.Five);

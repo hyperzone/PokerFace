@@ -11,13 +11,13 @@ public partial class Table
 {
     [Parameter] public Guid TableId { get; set; }
 
-    [Parameter] public JungleDemo? Demo { get; set; }
+    [Parameter] public TableDemo? Demo { get; set; }
     private TaskCompletionSource? autoPaused;
     private bool autoplay => autoPaused == null;
     private string StartLabel => (Demo, session) switch
     {
-        (null, null) => "Start Round",
-        (null, _) => "New Round",
+        (null, null) => "Start round",
+        (null, _) => "New round",
         (_, null) => "Start demo",
         _ => session.SessionNumber % 2 == 1 ? "Next round" : "Play again"
     };
@@ -386,7 +386,7 @@ public partial class Table
     private Task StartSession()
     {
         var title = Demo == null ? topic.Trim() :
-            session?.SessionNumber % 2 == 1 ? "Treehouse" : "Jungle trail";
+            session?.SessionNumber % 2 == 1 ? "Export to CSV" : "Google sign-in";
         return ChangeSession(() => PokerService.StartSession(TableId, title));
     }
 
@@ -432,13 +432,17 @@ public partial class Table
         round.Votes.Count > 1 && int.TryParse(round.Votes[0].Value, out _) &&
         round.Votes.All(v => v.Value == round.Votes[0].Value);
 
-    private static string? VoteRange(SessionDto round)
+    private static string VoteRange(SessionDto round)
     {
         var values = round.Votes.Select(v => int.TryParse(v.Value, out var n) ? n : (int?)null).ToList();
         var min = values.Min();
         var max = values.Max();
-        return min < max ? $"{min}–{max}" : null;
+        return min < max ? $"{min}–{max}" : min?.ToString() ?? "–";
     }
+
+    private static string Initials(string name) =>
+        string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2)
+            .Select(word => System.Globalization.StringInfo.GetNextTextElement(word))).ToUpperInvariant();
 
     private static string CardValue(string value) => value == VoteValues.Coffee ? "☕" : value;
 

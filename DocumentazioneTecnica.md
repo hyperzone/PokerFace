@@ -18,7 +18,7 @@ Il profilo HTTPS usa le porte 5001 e 7001 e richiede un certificato locale atten
 Per abilitare la pagina [demo](http://localhost:7000/demo), avviare l’API in locale come sopra. Su macOS o Linux usare il seguente comando per il client.
 
 ```sh
-EnableJungleDemo=true dotnet run --project src/PokerFace.Client --launch-profile http
+EnableTableDemo=true dotnet run --project src/PokerFace.Client --launch-profile http
 ```
 
 La demo richiede l’ambiente Development e un’API su loopback. Ogni apertura interattiva crea un tavolo con un moderatore e undici partecipanti simulati. Per evitare che vengano conteggiati nelle statistiche di altri tavoli, usare un’istanza di sviluppo dedicata.
@@ -62,7 +62,7 @@ BROWSERS=chrome,msedge npm --prefix tests/browser test
 
 Per ogni browser, `tests/browser/throws.test.mjs` avvia due giocatori isolati e due server su porte locali dinamiche. Usa gli stili locali dell'applicazione, controlla il mazzo a larghezze da 320 a 1440 px e prova il titolo della storia, lo storico e le preferenze per le animazioni. Per visualizzare i log di avvio e della partita impostare `DEBUG_TEST=1`.
 
-Una partita separata verifica la disposizione a uno, quattro e dodici posti e la stabilità dei personaggi fra i round. Il moderatore usa il browser e gli altri undici giocatori entrano e votano tramite API. Per salvare le schermate, impostare `PREVIEW_DIR` sul percorso assoluto di una cartella esistente.
+Una partita separata verifica la disposizione a uno, quattro e dodici posti e la selezione delle carte nel ventaglio e la posizione del pulsante del moderatore. Il moderatore usa il browser e gli altri undici giocatori entrano e votano tramite API. Per salvare le schermate, impostare `PREVIEW_DIR` sul percorso assoluto di una cartella esistente.
 
 Con `TEST_DEMO=1` si aggiunge una prova che segue due round completi, verifica il voto manuale e l’unanimità, poi ripete la partita con **Auto** disattivato e lo riattiva dopo la pausa.
 
@@ -86,7 +86,9 @@ La prova verifica che dopo 1.000 clic ravvicinati i giocatori conservino un solo
 
 `Home.razor` e `Table.razor` condividono `PokerLayout.razor` e gli stili locali in `wwwroot/poker.css`. Il moderatore può aggiungere un titolo facoltativo a ogni round. Lo storico mostra il titolo e la media. Dal profilo si possono modificare nome, suoni e animazioni per il tavolo corrente. Il client rispetta anche la preferenza di sistema per la riduzione del movimento.
 
-La prima ambientazione disponibile è la giungla. Il server sceglie un personaggio libero all’ingresso, dando priorità ai votanti se il catalogo si esaurisce. Il componente `Mascot.razor` usa lo stesso indice nei [nove fogli di espressioni](design/characters/README.md). La posa del voto coperto è indipendente dalla carta scelta. Dopo la rivelazione, la percentuale di accordo indica la frequenza della carta più votata sul totale dei voti, incluse le carte speciali.
+Il ramo `codex/tavolo-verde` usa il tavolo in panno verde. Ogni votante vede il proprio posto in basso. `VotingHand.razor` dispone le tredici carte a ventaglio, su due file fino a 704 px. La mano diventa inattiva e scompare alla rivelazione. Il moderatore può iniziare il round seguente dallo stesso punto del tavolo. Dopo la rivelazione, la percentuale di accordo indica la frequenza della carta più votata sul totale dei voti, incluse le carte speciali.
+
+La variante con personaggi e ambientazione Giungla è conservata su `codex/gaming-elegante`. Il tavolo verde mantiene il protocollo di rete e non distribuisce le illustrazioni della giungla.
 
 Il file `Table.razor.cs` gestisce le azioni, gli eventi asincroni, il conto alla rovescia e i suoni. Quando si lascia la pagina, il componente annulla le attività in corso e si scollega dagli eventi.
 

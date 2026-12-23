@@ -84,15 +84,16 @@ async function newPlayer(browser, errors) {
 }
 
 async function burst(page, clicks) {
-    await page.locator('[data-seat] .cursor-pointer').last().click();
+    await page.locator('[data-seat] .chip:enabled').last().click();
     await page.locator('.emoji-menu-enter button').first().evaluate((button, count) => {
         for (let i = 0; i < count; i++) button.click();
     }, clicks);
     await page.locator('.emoji-menu-enter').waitFor({ state: 'detached' });
 }
 
-async function checkLayout(page, width) {
-    await page.setViewportSize({ width, height: 800 });
+async function checkLayout(page, width, height = 800) {
+    await page.setViewportSize({ width, height });
+    await checkSeats(page);
     const layout = await page.evaluate(() => {
         const cards = [...document.querySelectorAll('.perspective-card')];
         const rects = cards.map(card => card.getBoundingClientRect());
@@ -100,21 +101,26 @@ async function checkLayout(page, width) {
             overflow: document.documentElement.scrollWidth > innerWidth,
             count: cards.length,
             fits: rects.every(r => r.left >= 0 && r.right <= innerWidth && r.width >= 44 && r.height >= 44),
-            rows: new Set(rects.map(r => r.top)).size
+            rows: new Set(cards.map(card => card.offsetTop)).size,
+            covered: cards.filter(card => {
+                const r = card.querySelector('.rank').getBoundingClientRect();
+                return !card.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }).map(card => card.ariaLabel)
         };
     });
     assert.equal(layout.overflow, false, 'Horizontal overflow at ' + width);
     assert.equal(layout.count, 13);
     assert.ok(layout.fits, 'Card size or clipping at ' + width);
-    assert.equal(layout.rows > 1, width <= 790);
+    assert.deepEqual(layout.covered, [], 'Inaccessible card ranks at ' + width);
+    assert.equal(layout.rows, width <= 704 ? 2 : 1);
 }
 
 async function checkSeats(page) {
     await page.evaluate(() => Promise.allSettled(document.getAnimations()
-        .filter(a => a.animationName === 'flip' || a.animationName === 'jump').map(a => a.finished)));
+        .filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)));
     const collisions = await page.evaluate(() => {
         const controls = document.querySelector('.round').getBoundingClientRect();
-        return [...document.querySelectorAll('.seat .mini, .seat .nickname, .seat .mascot')]
+        return [...document.querySelectorAll('.seat .tiny, .seat .nickname')]
             .filter(node => {
                 const rect = node.getBoundingClientRect();
                 return rect.left < controls.right && rect.right > controls.left &&
@@ -129,11 +135,11 @@ async function preview(page, name) {
     await page.evaluate(() => document.fonts.ready);
     await page.waitForLoadState('networkidle');
     await page.evaluate(() => Promise.allSettled(document.getAnimations()
-        .filter(a => a.animationName === 'flip').map(a => a.finished)));
+        .filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)));
     await page.screenshot({ path: join(process.env.PREVIEW_DIR, name + '.png') });
 }
 
-async function checkJungle(browser, errors, api, url) {
+async function checkTable(browser, errors, api, url) {
     const page = await newPlayer(browser, errors);
     await page.setViewportSize({ width: 1440, height: 810 });
     await page.goto(url);
@@ -147,7 +153,7 @@ async function checkJungle(browser, errors, api, url) {
     await page.getByPlaceholder('e.g. Sprint 24 Planning').fill('Sprint 24');
     await page.getByPlaceholder('Enter your name').fill('Sam');
     await page.locator('button[type=submit]').click();
-    await page.getByText('Start Round').waitFor();
+    await page.getByText('Start round').waitFor();
     await checkSeats(page);
     await preview(page, 'lobby');
     const endpoint = api + '/api/tables/' + page.url().split('/').pop();
@@ -169,16 +175,17 @@ async function checkJungle(browser, errors, api, url) {
     }
     for (const name of ['Mia', 'Leo', 'Liv']) players.push(await addPlayer(name));
     await page.getByLabel('Story title').fill('Google sign-in');
-    await page.getByText('Start Round').click();
+    await page.getByText('Start round').click();
     await page.locator('.perspective-card').first().waitFor();
     await checkSeats(page);
     await preview(page, 'four');
-    const original = await page.locator('[data-seat] .mascot').evaluateAll(nodes => nodes.map(n => n.style.cssText));
+    const names = () => page.locator('[data-seat] .chip').evaluateAll(nodes => nodes.map(n => n.title));
+    const original = await names();
     await voteAll();
     await page.getByRole('button', { name: 'Vote 5', exact: true }).click();
-    await page.locator('.mascot.voted').nth(3).waitFor();
-    await page.getByText('Reveal Cards').click();
-    await page.locator('.mascot.cheer').nth(3).waitFor();
+    await page.locator('.tiny.closed').nth(3).waitFor();
+    await page.getByText('Reveal cards').click();
+    await page.locator('.tiny.shown').nth(3).waitFor();
     await checkSeats(page);
     await preview(page, 'four-results');
     for (const width of [320, 390, 768, 820, 1440]) {
@@ -186,31 +193,45 @@ async function checkJungle(browser, errors, api, url) {
         await checkSeats(page);
     }
     await page.getByLabel('Story title').fill('Dark mode');
-    await page.getByText('New Round').click();
+    await page.getByText('New round').click();
     await page.locator('.perspective-card').first().waitFor();
     for (const name of ['Max', 'Zoe', 'Ben', 'Tom', 'Nina', 'Noa', 'Ari', 'Pip']) players.push(await addPlayer(name));
 
-    const avatars = () => page.locator('[data-seat] .mascot').evaluateAll(nodes => nodes.map(n => n.style.cssText));
-    const before = await avatars();
+    const before = await names();
     assert.equal(new Set(before).size, 12);
-    assert.deepEqual(before.slice(0, 4), original);
+    assert.deepEqual(original.filter(name => before.includes(name)), original);
     await voteAll();
-    await page.locator('.mascot.voted').nth(10).waitFor();
-    await preview(page, 'jungle');
+    await page.locator('.tiny.closed').nth(10).waitFor();
+    await preview(page, 'table');
+    await checkLayout(page, 1280, 640);
+    await checkLayout(page, 320, 568);
+    await checkLayout(page, 705, 720);
     for (const width of [320, 390, 768, 820, 1440]) {
         await checkLayout(page, width);
         await checkSeats(page);
-        if (width === 390 || width === 820) await preview(page, 'jungle-' + width);
+        if (width === 390 || width === 820) await preview(page, 'table-' + width);
     }
+    await page.getByRole('button', { name: 'Vote 8', exact: true }).click();
+    await page.getByText('Your vote · 8').waitFor();
     await page.getByRole('button', { name: 'Vote 5', exact: true }).click();
-    await page.locator('.mascot.voted').nth(11).waitFor();
-    await page.getByText('Reveal Cards').click();
-    await page.locator('.mascot.cheer').nth(11).waitFor();
-    assert.deepEqual(await avatars(), before);
+    await page.getByText('Your vote · 5').waitFor();
+    await page.locator('.tiny.closed').nth(11).waitFor();
+    await preview(page, 'selected');
+    const reveal = await page.locator('.reveal').boundingBox();
+    await page.getByText('Reveal cards').click();
+    await page.locator('.tiny.shown').nth(11).waitFor();
+    assert.deepEqual(await names(), before);
+    await checkSeats(page);
+    const next = await page.locator('.reveal').boundingBox();
+    assert.ok(Math.abs(reveal.y - next.y) < 2, 'Moderator action moved during reveal');
+    assert.equal(await page.locator('.choice[inert]').count(), 1);
+    assert.equal((await page.locator('.choice').boundingBox()).height, 0);
     await preview(page, 'results');
+    assert.equal(await page.locator('.me .shown').innerText(), '5');
     for (const width of [320, 390, 768, 820, 1440]) {
         await page.setViewportSize({ width, height: 800 });
         await checkSeats(page);
+        if (width === 390) await preview(page, 'results-mobile');
     }
     await page.close();
 }
@@ -223,29 +244,30 @@ async function playDemo(browser, url, errors) {
     assert.equal(await page.locator('[data-seat]').count(), 12);
     await preview(page, 'demo');
     await page.getByText('Start demo').click();
-    await page.locator('.mascot.thinking').nth(11).waitFor();
+    await page.locator('.tiny.pending').nth(11).waitFor();
     await page.getByRole('button', { name: 'Vote 8', exact: true }).click();
     await page.waitForFunction(() => window.throwsSeen >= 1);
     await preview(page, 'demo-round');
-    await page.locator('.mascot.voted').nth(11).waitFor({ timeout: 22000 });
-    assert.equal(await page.locator('.mini.face').count(), 0);
-    await page.locator('.mascot.surprise').nth(11).waitFor();
-    assert.equal(await page.locator('.mine .face').innerText(), '8');
-    await page.getByRole('heading', { name: 'Treehouse' }).waitFor();
-    await page.locator('.mascot.cheer').nth(11).waitFor({ timeout: 32000 });
-    assert.equal(await page.locator('.recap .average').innerText(), '5');
+    await page.locator('.tiny.closed').nth(11).waitFor({ timeout: 22000 });
+    assert.equal(await page.locator('.tiny.shown').count(), 0);
+    await page.locator('.tiny.shown').nth(11).waitFor();
+    assert.equal(await page.locator('.me .shown').innerText(), '8');
+    await preview(page, 'demo-results');
+    await page.getByRole('heading', { name: 'Export to CSV' }).waitFor();
+    await page.locator('.tiny.shown').nth(11).waitFor({ timeout: 32000 });
+    assert.equal(await page.locator('.stats .average').innerText(), '5');
     assert.equal(await page.evaluate(() => window.throwsSeen), 4);
     await page.getByRole('button', { name: 'Autoplay' }).click();
     await page.getByText('Play again').click();
-    await page.locator('.mascot.voted').first().waitFor();
-    await page.getByText('Reveal Cards').click();
+    await page.locator('.tiny.closed').first().waitFor();
+    await page.getByText('Reveal cards').click();
     await page.getByText('Next round').waitFor();
-    assert.equal(await page.locator('.mine .face').count(), 0);
+    assert.equal(await page.locator('.me .shown').count(), 0);
     // Allow the automatic advance deadline to pass with autoplay off.
     await new Promise(resolve => setTimeout(resolve, 7500));
     assert.ok(await page.getByText('Next round').isVisible());
     await page.getByRole('button', { name: 'Autoplay' }).click();
-    await page.getByRole('heading', { name: 'Treehouse' }).waitFor();
+    await page.getByRole('heading', { name: 'Export to CSV' }).waitFor();
     assert.deepEqual(errors, []);
     await page.close();
 }
@@ -258,14 +280,14 @@ async function playGame(t, launch, demo = false) {
     const root = await mkdtemp(join(tmpdir(), 'poker-browser-'));
     cleanup.push(() => rm(root, { recursive: true, force: true }));
     const api = await startServer(cleanup, 'Api', { ASPNETCORE_CONTENTROOT: root });
-    const url = await startServer(cleanup, 'Client', { ApiBaseUrl: api + '/', EnableJungleDemo: String(demo) });
+    const url = await startServer(cleanup, 'Client', { ApiBaseUrl: api + '/', EnableTableDemo: String(demo) });
     const browser = await launch(root);
     t.diagnostic('Browser version ' + browser.version());
     cleanup.push(() => browser.close());
     const errors = [];
     if (demo) return playDemo(browser, url, errors);
-    await t.test('Jungle seats, avatars and results for 1, 4 and 12 players', () =>
-        checkJungle(browser, errors, api, url));
+    await t.test('Felt table, hands and results for 1, 4 and 12 players', () =>
+        checkTable(browser, errors, api, url));
     const alice = await newPlayer(browser, errors);
     const bob = await newPlayer(browser, errors);
 
@@ -274,7 +296,7 @@ async function playGame(t, launch, demo = false) {
     await alice.getByPlaceholder('e.g. Sprint 24 Planning').fill('Test');
     await alice.getByPlaceholder('Enter your name').first().fill('Alice');
     await alice.locator('button[type=submit]').first().click();
-    await alice.getByText('Start Round').waitFor();
+    await alice.getByText('Start round').waitFor();
     await bob.goto(alice.url());
     await bob.locator('button[type=submit]:enabled').waitFor();
     await bob.getByPlaceholder('Your Name').fill('Bob');
@@ -282,10 +304,10 @@ async function playGame(t, launch, demo = false) {
     await alice.getByText('Participants (2)').waitFor();
     await bob.locator('[data-seat]').nth(1).waitFor();
     const identities = page => page.locator('[data-seat]').evaluateAll(seats =>
-        Object.fromEntries(seats.map(seat => [seat.dataset.seat, seat.querySelector('.mascot').style.cssText])));
+        Object.fromEntries(seats.map(seat => [seat.dataset.seat, seat.querySelector('.chip').title])));
     assert.deepEqual(await identities(alice), await identities(bob));
     await alice.getByLabel('Story title').fill('Export CSV');
-    await alice.getByText('Start Round').click();
+    await alice.getByText('Start round').click();
     for (const page of [alice, bob]) await page.locator('.perspective-card').first().waitFor();
     await bob.getByRole('heading', { name: 'Export CSV' }).waitFor();
     for (const width of [320, 390, 768, 820, 1440]) await checkLayout(bob, width);
@@ -307,7 +329,7 @@ async function playGame(t, launch, demo = false) {
     // Keep reopening the real menu, so the first click cannot mask subsequent launches.
     const before = await bob.evaluate(() => window.throwsSeen);
     for (let i = 0; i < 12; i++) {
-        await alice.locator('[data-seat] .cursor-pointer').last().click();
+        await alice.locator('[data-seat] .chip:enabled').last().click();
         await alice.locator('.emoji-menu-enter button').nth(i % 4).click();
         await alice.locator('.emoji-menu-enter').waitFor({ state: 'detached' });
         await bob.waitForFunction(count => window.throwsSeen >= count, before + i + 1);
@@ -343,14 +365,14 @@ async function playGame(t, launch, demo = false) {
     await burst(alice, 1);
     await bob.waitForFunction(count => window.throwsSeen > count, prior);
     for (const page of [alice, bob]) await page.locator('.perspective-card').nth(3).click();
-    await alice.locator('.card-back-pattern').nth(1).waitFor();
-    await alice.locator('button:has-text("Reveal Cards")').click();
+    await alice.locator('.tiny.closed').nth(1).waitFor();
+    await alice.locator('button:has-text("Reveal cards")').click();
     for (const page of [alice, bob]) await page.getByText('Vote Distribution').waitFor();
     await bob.getByRole('button', { name: 'History' }).click();
     await bob.locator('#history').getByText('Export CSV').waitFor();
     await bob.keyboard.press('Escape');
     await alice.close();
-    await bob.locator('button:has-text("New Round")').click();
+    await bob.locator('button:has-text("New round")').click();
     await bob.locator('.perspective-card').first().waitFor();
     assert.deepEqual(errors, []);
 }

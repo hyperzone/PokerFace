@@ -16,8 +16,8 @@
 
 @if (needsToJoin)
 {
+    <header class="bar"><Brand /></header>
     <main class="landing">
-        <a class="home-link" href="/" aria-label="PokerPlanning home"></a>
         <div class="panel">
             <h2>Join Table</h2>
             <EditForm Model="@joinModel" OnValidSubmit="HandleJoin">
@@ -54,41 +54,44 @@ else if (isLoading || table == null)
 else
 {
     var seated = table.Participants.Where(p => !p.IsObserver).ToList();
-    var voted = seated.Count(p => p.HasVoted);
+    var topCount = seated.Count / 2;
+    // Keep the local player's hand aligned with their seat, even as guests join.
+    if (seated.Remove(me!))
+        seated.Insert(topCount + (seated.Count - topCount) / 2, me!);
+
     var active = session?.IsActive == true;
     var revealed = session is { IsActive: false, EndedAt: not null };
-    var unanimous = revealed && IsUnanimous(session!);
-    var range = revealed ? VoteRange(session!) : null;
-    var small = seated.Count <= 4;
-    var topCount = small ? seated.Count : (seated.Count + 1) / 2;
+    var voted = revealed ? session!.Votes.Count : seated.Count(p => p.HasVoted);
+    var choosing = active && !isObserver && !isCountingDown;
 
-    <link rel="preload" as="image" href="images/jungle/hit.webp" media="(prefers-reduced-motion: no-preference)" />
-    <header class="bar game-bar">
+    <header class="bar">
         <Brand />
-        <h1 title="@table.TableName">@table.TableName</h1>
-        @if (Demo != null)
-        {
-            <button type="button" class="tool autoplay" aria-label="Autoplay" aria-pressed="@(autoplay ? "true" : "false")"
-                    title="Automatically vote, reveal and play two rounds" @onclick="ToggleAutoplay">
-                Auto @(autoplay ? "✓" : "–")
+        <h1 class="sprint" title="@table.TableName">@table.TableName</h1>
+        <div class="tools">
+            @if (Demo != null)
+            {
+                <button type="button" class="tool autoplay" aria-label="Autoplay" aria-pressed="@(autoplay ? "true" : "false")"
+                        title="Automatically vote, reveal and play two rounds" @onclick="ToggleAutoplay">
+                    Auto @(autoplay ? "✓" : "–")
+                </button>
+            }
+            else
+            {
+                <button class="tool invite" aria-label="@(linkCopied ? "Copied!" : "Copy Room Link")" title="Copy Room Link" @onclick="CopyLink">
+                    <Icon Name="link" /><span>@(linkCopied ? "Copied!" : "Invite")</span>
+                </button>
+            }
+            <button class="tool" popovertarget="history" aria-label="History" title="History">
+                <Icon Name="history" /><span>History</span>
             </button>
-        }
-        else
-        {
-            <button class="tool invite" aria-label="@(linkCopied ? "Copied!" : "Copy Room Link")" title="Copy Room Link" @onclick="CopyLink">
-                <Icon Name="link" /><span>@(linkCopied ? "Copied!" : "Invite")</span>
+            <button class="tool" popovertarget="players" aria-label="Participants (@table.Participants.Count)" title="Participants">
+                <Icon Name="people" /><span class="sr-only">Participants (@table.Participants.Count)</span>
             </button>
-        }
-        <button class="tool" popovertarget="history" aria-label="History" title="History">
-            <Icon Name="history" />
-        </button>
-        <button class="tool" popovertarget="players" aria-label="Participants (@table.Participants.Count)" title="Participants">
-            <Icon Name="people" /><span class="sr-only">Participants (@table.Participants.Count)</span>
-        </button>
-        <button class="profile" popovertarget="profile" aria-label="Your profile and effects" title="@me?.DisplayName">
-            <Mascot Index="me!.AvatarId" />
-            <span class="nickname">@me.DisplayName</span>
-        </button>
+            <button class="profile" popovertarget="profile" aria-label="Your profile and effects" title="@me?.DisplayName">
+                <span class="user">@Initials(me!.DisplayName)</span>
+                <span class="sr-only">@me.DisplayName</span>
+            </button>
+        </div>
     </header>
 
     <aside popover="auto" id="profile" class="drawer" aria-label="Your profile">
@@ -137,7 +140,7 @@ else
         @foreach (var p in table.Participants.OrderByDescending(p => p.IsConnected).ThenBy(p => p.DisplayName))
         {
             <div class="detail" @key="p.Id">
-                <Mascot Index="p.AvatarId" />
+                <span class="user">@Initials(p.DisplayName)</span>
                 <span>@p.DisplayName @(p.Id == me.Id ? "(You)" : "")
                     <small>@(p.IsModerator ? "Moderator " : "")@(p.IsObserver ? "Observer" : "")</small>
                 </span>
@@ -151,188 +154,183 @@ else
     }
     <div role="status" class="copy-status">@(linkCopied ? "Copied!" : "")</div>
 
-    <main class="game @(revealed ? "results" : "") @(small ? "small" : "full") @(motionEnabled ? "" : "still")" @onclick="CloseEmojiMenu" @onkeydown="HandleGameKey">
-        <div class="arena">
-            <div class="mat">
-                <div @ref="emojiLayer" class="throws" aria-hidden="true"></div>
-                @for (int row = 0; row < (small ? 1 : 2); row++)
+    <main class="game @(!choosing ? "reduced" : "") @(motionEnabled ? "" : "still")" @onclick="CloseEmojiMenu" @onkeydown="HandleGameKey">
+        <div class="head">
+            <div class="story">
+                @if (session != null)
                 {
-                    var players = row == 0 ? seated.Take(topCount) : seated.Skip(topCount);
-                    <div style="--count:@players.Count()" class="seats @(row == 0 ? "north" : "south")">
-                        @foreach (var player in players)
-                        {
-                            var mine = player.Id == me.Id;
-                            var vote = revealed ? session!.Votes.FirstOrDefault(v => v.ParticipantId == player.Id)?.Value : null;
-                            var pose = active ? (player.HasVoted ? "voted" : "thinking")
-                                : vote == null ? "ready"
-                                : unanimous ? "cheer"
-                                : range != null ? "surprise" : "talk";
-                            <div @key="player.Id" data-seat="@player.Id" class="seat @(mine ? "mine" : "")">
-                                <button class="chip cursor-pointer" disabled="@mine" title="@player.DisplayName"
-                                        aria-label="@(mine ? "Your seat" : $"Throw an emoji to {player.DisplayName}")"
-                                        @onclick="() => ToggleEmojiMenu(player.Id)" @onclick:stopPropagation="true">
-                                    <Mascot Index="player.AvatarId" Pose="@pose" />
-                                    <span class="nickname">@(mine ? "You" : player.DisplayName)</span>
-                                </button>
-                                @if (vote != null)
-                                {
-                                    <span class="mini face">@CardValue(vote)</span>
-                                }
-                                else if (active && player.HasVoted)
-                                {
-                                    <span class="mini back card-back-pattern" aria-label="Voted"><i aria-hidden="true">K</i><b>✓</b></span>
-                                }
-                                else if (active || revealed)
-                                {
-                                    <span class="mini pending" aria-label="No vote">···</span>
-                                }
-                            </div>
-                        }
+                    <div class="cap">
+                        <b>Round @session.SessionNumber</b>
+                        <span>@(revealed ? "Results" : voted > 0 && voted == seated.Count ? "All votes in" : "Voting in progress")</span>
                     </div>
-                }
-                <section class="round @(isModerator ? "host" : "")">
-                    @if (isCountingDown)
-                    {
-                        <div role="status">
-                            <div class="eyebrow">@countdownLabel</div>
-                            <strong @key="countdownValue" class="countdown">@countdownValue</strong>
-                        </div>
-                    }
-                    else if (active)
-                    {
-                        <div class="story">
-                            <div class="eyebrow">Round @session!.SessionNumber<span class="sr-only"> · Voting in progress</span></div>
-                            <h2 title="@session.Topic">@(string.IsNullOrWhiteSpace(session.Topic) ? "Choose your estimate" : session.Topic)</h2>
-                        </div>
-                        <div class="progress" role="status">
-                            <progress max="@Math.Max(1, seated.Count)" value="@voted" aria-label="Votes received"></progress>
-                            @voted of @seated.Count voted
-                        </div>
-                        @if (isModerator)
-                        {
-                            <button class="primary warm" disabled="@isProcessingAction" @onclick="EndSession">
-                                <Icon Name="eye" /> Reveal Cards
-                            </button>
-                        }
-                    }
-                    else
-                    {
-                        @if (revealed)
-                        {
-                            <div class="story">
-                                <div class="eyebrow">Round @session!.SessionNumber<span class="sr-only"> · Results</span></div>
-                                <h2 title="@session.Topic">@(string.IsNullOrWhiteSpace(session.Topic) ? "Round complete" : session.Topic)</h2>
-                            </div>
-                            <div class="score">
-                                @if (unanimous)
-                                {
-                                    <span class="consensus">★ Unanimous! ★</span>
-                                }
-                                else if (range != null)
-                                {
-                                    <span class="range">Range @range</span>
-                                }
-                                else
-                                {
-                                    <span>Round complete</span>
-                                }
-                            </div>
-                        }
-                        else
-                        {
-                            <div class="story">
-                                <div class="eyebrow">Planning poker</div>
-                                <h2>@(isModerator ? "Ready to play?" : "Waiting for the moderator")</h2>
-                            </div>
-                            <p>@(seated.Count == 1 ? "1 voter" : $"{seated.Count} voters") at the table</p>
-                        }
-                        @if (isModerator)
-                        {
-                            <form class="start" @onsubmit="StartSession" @onsubmit:preventDefault>
-                                @if (Demo == null)
-                                {
-                                    <input @bind="topic" placeholder="Story title (optional)" aria-label="Story title" maxlength="500" />
-                                }
-                                <button type="submit" class="primary warm" disabled="@isProcessingAction">
-                                    @StartLabel <Icon Name="arrow" />
-                                </button>
-                            </form>
-                        }
-                    }
-                </section>
-                @if (seated.Find(p => p.Id == emojiMenuTargetId) is { } target)
-                {
-                    <div class="emoji-menu-enter" @onclick:stopPropagation="true">
-                        <span>Throw to @target.DisplayName</span>
-                        <div>
-                            @foreach (var emoji in EmojiThrows.Allowed)
-                            {
-                                <button @onclick="() => ThrowEmoji(target.Id, emoji)">@emoji</button>
-                            }
-                        </div>
-                    </div>
-                }
-            </div>
-        </div>
-        <footer class="tray">
-            @if (!isCountingDown && active && !isObserver)
-            {
-                <p role="status">
-                    @if (myVote != null)
-                    {
-                        <strong>You voted @CardValue(myVote)</strong> <span class="sr-only">Change your vote until the reveal.</span>
-                    }
-                    else
-                    {
-                        <strong>@(Demo != null && autoplay ? "Pick a card or watch" : "Choose your card")</strong> <span class="sr-only">Your vote stays hidden until the reveal.</span>
-                    }
-                </p>
-                <div class="deck">
-                    @foreach (var value in VoteValues.UpdateAll)
-                    {
-                        <button @key="value" class="perspective-card" aria-pressed="@(myVote == value ? "true" : "false")"
-                                aria-label="@(value switch { "coffee" => "Coffee break", "?" => "Unsure", _ => $"Vote {value}" })"
-                                disabled="@isVoting" @onclick="() => CastVote(value)">@CardValue(value)</button>
-                    }
-                </div>
-            }
-            else if (!isCountingDown && revealed)
-            {
-                var distribution = GetVoteDistribution().ToArray();
-                var total = session!.Votes.Count;
-                var agreement = total > 0 ? $"{100.0 * distribution.Max(x => x.Value) / total:0}%" : "–";
-                <section class="recap" aria-label="Round results">
-                    <div>Average<strong class="average">@GetAverageVote()</strong></div>
-                    <div>
-                        <h2>Vote Distribution</h2>
-                        <div class="distribution">
-                            @foreach (var result in distribution)
-                            {
-                                <div>
-                                    <b>@CardValue(result.Key)</b> @result.Value @(result.Value == 1 ? "vote" : "votes")
-                                    <progress aria-hidden="true" max="@total" value="@result.Value"></progress>
-                                </div>
-                            }
-                            @if (total == 0)
-                            {
-                                <p>No votes this round.</p>
-                            }
-                        </div>
-                    </div>
-                    <div title="Share of votes for the most popular card">Agreement<strong>@agreement</strong></div>
-                </section>
-            }
-            else
-            {
-                @if (Demo != null && !isCountingDown)
-                {
-                    <p>@(autoplay ? "Watch two rounds or pick your own card." : "Vote and reveal the cards at your own pace.")</p>
+                    <h2 title="@session.Topic">@(string.IsNullOrWhiteSpace(session.Topic) ? "Planning poker" : session.Topic)</h2>
                 }
                 else
                 {
-                    <p>@(isCountingDown ? countdownLabel : isObserver ? "You’re observing this table." : "Share the room link to invite your team.")</p>
+                    <div class="cap"><b>Planning poker</b> Lobby</div>
+                    <h2>@(isModerator ? "Ready to play?" : "Waiting for the moderator")</h2>
                 }
-            }
-        </footer>
+            </div>
+            <div class="count progress" role="status">
+                @if (session != null)
+                {
+                    <b>@voted / @seated.Count</b>@(revealed ? " votes" : " voted")
+                    <progress class="track" max="@Math.Max(1, seated.Count)" value="@voted" aria-label="Votes received"></progress>
+                }
+                else
+                {
+                    <span><b>@seated.Count</b> @(seated.Count == 1 ? "voter" : "voters") at the table</span>
+                }
+            </div>
+        </div>
+
+        <div class="table-wrap">
+            <div class="wood">
+                <div class="rail">
+                    <div class="felt">
+                        <svg class="grain" aria-hidden="true">
+                            <filter id="felt-grain">
+                                <feTurbulence type="fractalNoise" baseFrequency=".83" numOctaves="3" stitchTiles="stitch" />
+                                <feColorMatrix type="saturate" values="0" />
+                            </filter>
+                            <rect height="100%" width="100%" filter="url(#felt-grain)" />
+                        </svg>
+                        <div @ref="emojiLayer" class="throws" aria-hidden="true"></div>
+                        @for (int row = 0; row < 2; row++)
+                        {
+                            var players = row == 0 ? seated.Take(topCount) : seated.Skip(topCount);
+                            var count = players.Count();
+                            <div style="--count:@Math.Max(1, count)" class="seats @(row == 0 ? "north" : "south")">
+                                @foreach (var player in players)
+                                {
+                                    var mine = player.Id == me.Id;
+                                    var vote = revealed ? session!.Votes.FirstOrDefault(v => v.ParticipantId == player.Id)?.Value : null;
+                                    var state = vote != null ? $"Voted {CardValue(vote)}" : active && player.HasVoted ? "Voted" : "No vote";
+                                    var label = mine ? "Your seat" : $"Throw an emoji to {player.DisplayName}";
+                                    <div @key="player.Id" data-seat="@player.Id" class="seat @(mine ? "me" : "")">
+                                        <button class="chip" disabled="@mine" title="@player.DisplayName"
+                                                aria-label="@label · @state" @onclick="() => ToggleEmojiMenu(player.Id)" @onclick:stopPropagation="true">
+                                            <span class="nickname">@(mine ? "You" : player.DisplayName)</span>
+                                            @if (vote != null)
+                                            {
+                                                <span class="tiny shown">@CardValue(vote)</span>
+                                            }
+                                            else if (active && player.HasVoted)
+                                            {
+                                                <span @key="mine ? myVote : null" class="tiny closed dealt"></span>
+                                            }
+                                            else
+                                            {
+                                                <span class="tiny pending">@(active ? "···" : "–")</span>
+                                            }
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+
+                        <section class="middle round @(session == null && isModerator ? "lobby" : "")" aria-label="Round controls and results">
+                            @if (revealed && !isCountingDown)
+                            {
+                                var distribution = GetVoteDistribution().ToArray();
+                                var peak = distribution.Length > 0 ? distribution.Max(x => x.Value) : 0;
+                                var agreement = voted > 0 ? $"{100.0 * peak / voted:0}%" : "–";
+                                <div class="stats">
+                                    <span>Average<b class="average">@GetAverageVote()</b></span>
+                                    <span class="range">Range <b>@VoteRange(session!)</b></span>
+                                    <span title="Share of votes for the most popular card">Agreement<b>@agreement</b></span>
+                                </div>
+                                <div class="bars distribution">
+                                    <h3 class="sr-only">Vote Distribution</h3>
+                                    @foreach (var result in distribution)
+                                    {
+                                        <div class="tally @(result.Value == peak ? "top" : "")">
+                                            <b>@CardValue(result.Key)</b>
+                                            <progress class="track" aria-hidden="true" max="@voted" value="@result.Value"></progress>
+                                            <em>@result.Value @(result.Value == 1 ? "vote" : "votes")</em>
+                                        </div>
+                                    }
+                                    @if (voted == 0)
+                                    {
+                                        <span>No votes this round.</span>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="sweep left"></div>
+                                <div class="sweep right"></div>
+                            }
+                            <div class="center">
+                                @if (isCountingDown)
+                                {
+                                    <div class="prompt" role="status">@countdownLabel</div>
+                                    <strong @key="countdownValue" class="countdown">@countdownValue</strong>
+                                }
+                                else if (active)
+                                {
+                                    <h3 class="prompt" role="status">
+                                        @(isObserver ? "Observing" : myVote == null ? "Choose your card" : $"Your vote · {CardValue(myVote)}")
+                                    </h3>
+                                    @if (isModerator)
+                                    {
+                                        <button class="reveal" disabled="@isProcessingAction" @onclick="EndSession">
+                                            <Icon Name="eye" /> Reveal cards
+                                        </button>
+                                    }
+                                }
+                                else
+                                {
+                                    @if (revealed)
+                                    {
+                                        <h3 class="prompt">@(IsUnanimous(session!) ? "Unanimous!" : "Round complete")</h3>
+                                    }
+                                    else if (!isModerator)
+                                    {
+                                        <h3 class="prompt">@(isObserver ? "Observing" : "You’re seated")</h3>
+                                    }
+                                    @if (isModerator)
+                                    {
+                                        <form id="start" class="start" @onsubmit="StartSession" @onsubmit:preventDefault>
+                                            @if (!revealed && Demo == null)
+                                            {
+                                                <input @bind="topic" placeholder="Story title (optional)" aria-label="Story title" maxlength="500" />
+                                            }
+                                            <button type="submit" class="reveal" disabled="@isProcessingAction">@StartLabel</button>
+                                        </form>
+                                    }
+                                }
+                            </div>
+                        </section>
+                        @if (seated.Find(p => p.Id == emojiMenuTargetId) is { } target)
+                        {
+                            <div class="emoji-menu-enter" @onclick:stopPropagation="true">
+                                <span>Throw to @target.DisplayName</span>
+                                <div>
+                                    @foreach (var emoji in EmojiThrows.Allowed)
+                                    {
+                                        <button @onclick="() => ThrowEmoji(target.Id, emoji)">@emoji</button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+        @if (!isObserver && session != null)
+        {
+            <VotingHand Enabled="choosing" Vote="@myVote" Busy="isVoting" OnVote="CastVote" />
+        }
+        @if (revealed && !isCountingDown && isModerator && Demo == null)
+        {
+            <label class="next-story">Next story
+                <input form="start" @bind="topic" placeholder="Story title (optional)" aria-label="Story title" maxlength="500" />
+            </label>
+        }
+        else if (Demo != null && session == null && !isCountingDown)
+        {
+            <p class="demo-hint">@(autoplay ? "Watch two rounds or pick your own card." : "Vote and reveal the cards at your own pace.")</p>
+        }
     </main>
 }

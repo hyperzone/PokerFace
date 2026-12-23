@@ -6,8 +6,17 @@
 
 <PageTitle>PokerPlanning.it</PageTitle>
 
+<header class="bar"><Brand /></header>
 <main class="landing">
-    <h1 class="sr-only">PokerPlanning · Planning poker for agile teams</h1>
+    <div class="intro">
+        <div class="sample" aria-hidden="true">
+            <span class="tiny closed"></span>
+            <span class="tiny sample-face">5</span>
+            <span class="tiny closed"></span>
+        </div>
+        <h1>Planning poker</h1>
+        <p>Pick a card. Reveal together.</p>
+    </div>
     <div class="panel">
         <div class="switch" role="group" aria-label="Table access">
             <button type="button" aria-pressed="@Pressed(!joining)" disabled="@isBusy" @onclick="() => SwitchMode(false)">Create table</button>
@@ -40,7 +49,7 @@
         </EditForm>
     </div>
 </main>
-<footer class="stats">
+<footer class="totals">
     @if (appStats != null)
     {
         <span><b>@appStats.TotalTablesCreated</b> Tables Created</span>

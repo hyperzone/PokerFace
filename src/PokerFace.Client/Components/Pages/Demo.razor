@@ -8,7 +8,7 @@
 @inject ILoggerFactory Logs
 @implements IAsyncDisposable
 
-<PageTitle>Jungle demo · PokerPlanning</PageTitle>
+<PageTitle>Table demo · PokerPlanning</PageTitle>
 
 @if (ready)
 {
@@ -17,7 +17,7 @@
 else
 {
     <main class="empty-room">
-        <h1>Jungle demo</h1>
+        <h1>Table demo</h1>
         @if (error != null)
         {
             <p role="alert">@error</p>
@@ -31,7 +31,7 @@ else
 }
 
 @code {
-    private JungleDemo? demo;
+    private TableDemo? demo;
     private bool ready;
     private string? error;
 
@@ -39,14 +39,14 @@ else
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        if (!Environment.IsDevelopment() || !Configuration.GetValue<bool>("EnableJungleDemo") ||
+        if (!Environment.IsDevelopment() || !Configuration.GetValue<bool>("EnableTableDemo") ||
             Http.BaseAddress?.IsLoopback != true)
         {
             error = "This demo is only available on a local demo server.";
         }
         else
         {
-            demo = new JungleDemo(Http, Logs);
+            demo = new TableDemo(Http, Logs);
             try
             {
                 await demo.SeatPlayers(Host);
@@ -54,7 +54,7 @@ else
             }
             catch (Exception ex)
             {
-                Logs.CreateLogger<Demo>().LogWarning(ex, "Could not start jungle demo");
+                Logs.CreateLogger<Demo>().LogWarning(ex, "Could not start table demo");
                 await demo.DisposeAsync();
                 error = "Could not set up the demo. Reload to try again.";
             }

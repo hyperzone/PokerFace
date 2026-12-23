@@ -1,0 +1,33 @@
+<div class="choice" inert="@(!Enabled)" aria-hidden="@(Enabled ? "false" : "true")">
+    <div class="deck" role="group" aria-label="Choose your estimate">
+        @for (int i = 0; i < VoteValues.UpdateAll.Length; i++)
+        {
+            var value = VoteValues.UpdateAll[i];
+            var slot = i - 6;
+            var mobileSlot = i < 7 ? i - 3 : i - 9.5;
+            var position = FormattableString.Invariant($"--slot:{slot};--mobile-slot:{mobileSlot};--indent:{(i < 7 ? 0 : .5)}");
+            <button @key="value" class="@(Enabled ? "perspective-card" : null)" style="@position"
+                    aria-pressed="@(Vote == value ? "true" : "false")"
+                    aria-label="@(value switch { "coffee" => "Coffee break", "?" => "Unsure", _ => $"Vote {value}" })"
+                    disabled="@(!Enabled || Busy)" @onclick="() => OnVote.InvokeAsync(value)">
+                <span class="rank">
+                    @if (value == VoteValues.Coffee)
+                    {
+                        <Icon Name="coffee" />
+                    }
+                    else
+                    {
+                        @value
+                    }
+                </span>
+            </button>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string? Vote { get; set; }
+    [Parameter] public bool Enabled { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<string> OnVote { get; set; }
+}
