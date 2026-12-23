@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Remove="wwwroot/images/jungle/**;wwwroot/fonts/**" />
+    <Content Remove="wwwroot/images/jungle/**" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.16" />
   </ItemGroup>
 

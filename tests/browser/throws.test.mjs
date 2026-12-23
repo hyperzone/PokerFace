@@ -160,6 +160,12 @@ async function checkTable(browser, errors, api, url) {
     await page.setViewportSize({ width: 1440, height: 810 });
     await page.goto(url);
     await page.locator('button[type=submit]:enabled').waitFor();
+    const fonts = await page.evaluate(async () => {
+        await document.fonts.ready;
+        return [...document.fonts].filter(font => font.status === 'loaded').map(font => font.family);
+    });
+    for (const family of ['Nunito', 'Fredoka'])
+        assert.ok(fonts.includes(family), 'Missing local font: ' + family);
     await preview(page, 'home');
     if (process.env.PREVIEW_DIR) {
         await page.setViewportSize({ width: 390, height: 844 });
@@ -268,6 +274,10 @@ async function checkTable(browser, errors, api, url) {
     await preview(page, 'results');
     assert.equal(await page.locator('.me .shown').innerText(), '5');
     assert.equal(await title.count(), 0);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await checkSeats(page);
+    const lastSeat = await page.locator('.south .nickname').last().boundingBox();
+    assert.ok(lastSeat.y + lastSeat.height <= 568, 'Bottom row clipped on a short phone');
     for (const width of [320, 390, 705, 768, 820, 1440]) {
         await page.setViewportSize({ width, height: 800 });
         await checkSeats(page);
