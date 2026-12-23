@@ -90,7 +90,9 @@ public class TablesController : ControllerBase
 
         try
         {
-            var session = _tableService.StartSession(tableId, request.Topic);
+            if (request.RevoteOf.HasValue && request.Topic != null)
+                return BadRequest("A revote keeps the previous story title.");
+            var session = _tableService.StartSession(tableId, request.Topic, request.RevoteOf);
 
             // Notify group
             await _hubContext.Clients.Group(tableId.ToString()).SendAsync("SessionStarted", session);

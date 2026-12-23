@@ -43,6 +43,62 @@ public class ApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.DoesNotContain(next.Participants, p => p.HasVoted);
     }
 
+    [Theory]
+    [InlineData("Export CSV")]
+    [InlineData(null)]
+    public async Task RevotesPreserveTheStoryAndOnlyAddFreshAttempts(string? topic)
+    {
+        using var http = app.CreateClient();
+        var host = new PokerService(http);
+        var guest = new PokerService(http);
+        var id = (await host.CreateTable(new() { TableName = "Test", ModeratorName = "Alice" })).TableId;
+        await guest.JoinTable(id, new() { DisplayName = "Bob" });
+        await AssertStatus(HttpStatusCode.Conflict, host.Revote(id, Guid.NewGuid()));
+        await host.StartSession(id, topic);
+
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            var snapshot = await guest.GetTable(id);
+            var active = snapshot.CurrentSession!;
+            Assert.True(active.IsActive);
+            Assert.False(active.CanRevote);
+            Assert.Equal(1, active.RoundNumber);
+            Assert.Equal(attempt, active.AttemptNumber);
+            Assert.Equal(topic, active.Topic);
+            Assert.Empty(active.Votes);
+            Assert.DoesNotContain(snapshot.Participants, p => p.HasVoted);
+            Assert.Equal(attempt - 1, snapshot.PreviousSessions.Count);
+
+            await host.Vote(id, "5");
+            var pending = (await guest.GetTable(id)).CurrentSession!;
+            Assert.Null(Assert.Single(pending.Votes).Value);
+            await guest.Vote(id, attempt == 3 ? "5" : "8");
+            Assert.False((await guest.GetTable(id)).CurrentSession!.CanRevote);
+            await AssertStatus(HttpStatusCode.Conflict, host.Revote(id, active.Id));
+            await host.EndSession(id);
+            var result = (await host.GetTable(id)).CurrentSession!;
+            Assert.Equal(attempt != 3, result.CanRevote);
+            await AssertStatus(HttpStatusCode.Forbidden, guest.Revote(id, result.Id));
+            if (attempt > 1)
+                await AssertStatus(HttpStatusCode.Conflict, host.Revote(id, snapshot.PreviousSessions[0].Id));
+            if (attempt == 3)
+                await AssertStatus(HttpStatusCode.Conflict, host.Revote(id, result.Id));
+            else
+                await host.Revote(id, result.Id);
+        }
+
+        // Even an identical (or missing) title starts a different story.
+        await host.StartSession(id, topic);
+        var next = await guest.GetTable(id);
+        Assert.Equal(2, next.CurrentSession!.RoundNumber);
+        Assert.Equal(1, next.CurrentSession.AttemptNumber);
+        Assert.Equal(4, next.CurrentSession.SessionNumber);
+        Assert.Equal(3, next.PreviousSessions.Select(s => s.Id).Distinct().Count());
+        Assert.Equal([3, 2, 1], next.PreviousSessions.Select(s => s.AttemptNumber));
+        Assert.Equal(["5", "8", "8"], next.PreviousSessions.Select(s =>
+            s.Votes.Single(v => v.ParticipantName == "Bob").Value));
+    }
+
     [Fact]
     public async Task AccessAndVoteRulesAreEnforcedByApi()
     {

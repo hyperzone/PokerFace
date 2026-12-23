@@ -69,8 +69,8 @@ body { margin: 0; background: #101e20; }
     font-weight: 660;
 }
 .poker .head { justify-content: space-between; gap: 20px; padding: 13px 4cqw 15px; }
-.poker .cap { gap: 10px; font-size: 12px; font-weight: 580; color: var(--soft); margin-bottom: 5px; }
-.poker .cap b { font-weight: 690; letter-spacing: .1em; color: var(--gold); text-transform: uppercase; font-size: 11px; }
+.poker .cap { flex-wrap: wrap; gap: 10px; font-size: 12px; font-weight: 580; color: var(--soft); margin-bottom: 5px; }
+.poker .cap b { white-space: nowrap; font-weight: 690; letter-spacing: .1em; color: var(--gold); text-transform: uppercase; font-size: 11px; }
 .poker .cap b:after {
     content: "";
     display: inline-block;
@@ -438,7 +438,19 @@ body { margin: 0; background: #101e20; }
     font-weight: 600;
     color: #fff3d4;
 }
-.poker .title-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* The retry action replaces the 20px result prompt without shifting New round. */
+.poker .revote {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding-inline: 10px;
+    margin: -16px 0 -4px;
+    font-weight: 600;
+    color: var(--paper);
+}
+.poker .revote svg { width: 16px; height: 16px; }
+.poker .revote:hover, .poker .title-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
 .poker .middle:has(.start input) {
     grid-template-columns: 1fr clamp(210px, 24cqw, 310px) 1fr;
 }
@@ -575,6 +587,20 @@ body { margin: 0; background: #101e20; }
     overflow-wrap: anywhere;
 }
 .poker .drawer h2 { font-size: 23px; }
+.poker .history-round { border-top: 1px solid #fff2; margin-top: 16px; padding-top: 14px; }
+.poker .history-round h3 {
+    color: var(--gold);
+    font-size: 11px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    margin: 0 0 5px;
+}
+.poker .history-round summary { cursor: pointer; padding: 12px 0; }
+.poker .history-round summary::marker { color: var(--soft); }
+.poker .history-round summary strong { float: right; color: var(--gold); }
+.poker .history-round summary small { margin-left: 6px; color: var(--soft); }
+.poker .history-vote { display: flex; justify-content: space-between; gap: 8px; padding: 4px 12px; color: var(--soft); }
+.poker .history-vote b { color: var(--white); }
 .poker .drawer p, .poker .detail small { color: var(--soft); }
 .poker .drawer .actions, .poker .detail { display: flex; align-items: center; gap: 12px; }
 .poker .drawer .tool, .poker .drawer a { color: var(--gold); }

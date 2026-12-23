@@ -141,6 +141,9 @@ X-Participant-Token: Vq3p5Zfyq8yPCHqb9Kdz1yGxoDrvDrYEF4a5m_MsMLc
   "currentSession": {
     "id": "009eba4d-4876-4f83-8dbd-c9172950c9bf",
     "sessionNumber": 1,
+    "roundNumber": 1,
+    "attemptNumber": 1,
+    "canRevote": false,
     "topic": "User Story #42",
     "isActive": true,
     "startedAt": "2024-01-15T10:32:00Z",
@@ -258,6 +261,11 @@ Avvia una nuova sessione di voto. Solo il moderatore può farlo.
 | Campo | Tipo | Obbligatorio | Descrizione |
 |-------|------|--------------|-------------|
 | `topic` | string | No | Descrizione del task da stimare (max 500 caratteri) |
+| `revoteOf` | GUID | No | ID dell’ultimo tentativo concluso da ripetere. In questo caso omettere il titolo |
+
+Una richiesta con `revoteOf` avvia una votazione vuota sullo stesso round. L’API recupera il titolo originale, anche quando assente. Solo il moderatore può ripetere l’ultimo tentativo concluso con almeno due valori distinti, incluse le carte speciali. Un ID superato, una votazione ancora attiva o l’assenza di voti differenti producono HTTP 409. Specificare anche un titolo non nullo produce HTTP 400.
+
+Ogni tentativo riceve un nuovo `id` e un `sessionNumber` progressivo nel tavolo. Il campo `roundNumber` identifica la storia nel tavolo e `attemptNumber` conta i tentativi a partire da 1. Senza `revoteOf` inizia un nuovo round anche se il titolo coincide. Gli eventi `SessionStarted` e `SessionEnded` restituiscono gli stessi campi. `previousSessions` conserva separatamente ogni tentativo concluso. Il flag `canRevote` indica voti differenti già rivelati e si usa per l’ultima sessione del tavolo.
 
 **Esempio Request:**
 
@@ -277,6 +285,9 @@ X-Participant-Token: 9OfXmlDOF6VBlmUiDYbECcJhJfW_p7HCfFMGGeHuraM
 {
   "id": "009eba4d-4876-4f83-8dbd-c9172950c9bf",
   "sessionNumber": 1,
+  "roundNumber": 1,
+  "attemptNumber": 1,
+  "canRevote": false,
   "topic": "User Story #123 - Implementare login OAuth",
   "startedAt": "2024-01-15T10:32:00Z"
 }
@@ -307,6 +318,9 @@ X-Participant-Token: Vq3p5Zfyq8yPCHqb9Kdz1yGxoDrvDrYEF4a5m_MsMLc
 {
   "id": "009eba4d-4876-4f83-8dbd-c9172950c9bf",
   "sessionNumber": 1,
+  "roundNumber": 1,
+  "attemptNumber": 1,
+  "canRevote": false,
   "topic": "User Story #123 - Implementare login OAuth",
   "isActive": true,
   "startedAt": "2024-01-15T10:32:00Z",
@@ -351,6 +365,9 @@ X-Participant-Token: 9OfXmlDOF6VBlmUiDYbECcJhJfW_p7HCfFMGGeHuraM
 {
   "id": "009eba4d-4876-4f83-8dbd-c9172950c9bf",
   "sessionNumber": 1,
+  "roundNumber": 1,
+  "attemptNumber": 1,
+  "canRevote": true,
   "endedAt": "2024-01-15T10:40:00Z",
   "votes": [
     {

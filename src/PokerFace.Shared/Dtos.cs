@@ -31,6 +31,9 @@ public class SessionDto
 {
     public Guid Id { get; set; }
     public int SessionNumber { get; set; }
+    public int RoundNumber { get; set; }
+    public int AttemptNumber { get; set; }
+    public bool CanRevote { get; set; }
     public string? Topic { get; set; }
     public bool IsActive { get; set; }
     public DateTime StartedAt { get; set; }
@@ -82,6 +85,7 @@ public class JoinTableResponse
 
 public class StartSessionRequest
 {
+    public Guid? RevoteOf { get; set; }
     [StringLength(500)]
     public string? Topic { get; set; }
 }

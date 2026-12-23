@@ -69,6 +69,9 @@ public class PokerService(HttpClient http)
     public Task StartSession(Guid tableId, string? topic) =>
         Send(tableId, HttpMethod.Post, "/sessions", new StartSessionRequest { Topic = topic });
 
+    public Task Revote(Guid tableId, Guid sessionId) =>
+        Send(tableId, HttpMethod.Post, "/sessions", new StartSessionRequest { RevoteOf = sessionId });
+
     public Task Vote(Guid tableId, string value) =>
         Send(tableId, HttpMethod.Post, "/sessions/current/votes", new VoteRequest { Value = value });
 

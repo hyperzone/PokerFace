@@ -31,6 +31,38 @@ public class TableTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public void RevoteRequiresDifferentCardsAndConcurrentRequestsCreateOnlyOneAttempt()
+    {
+        var host = app.CreateTable();
+        var id = host.TableId;
+        var guest = Tables.JoinTable(id, new() { DisplayName = "Bob" });
+        Tables.StartSession(id, null);
+        var empty = Tables.EndSession(id);
+        Assert.Throws<InvalidOperationException>(() => Tables.StartSession(id, null, empty.Id));
+        Tables.StartSession(id, null);
+        Tables.Vote(id, host.ParticipantId, "5");
+        var single = Tables.EndSession(id);
+        Assert.Throws<InvalidOperationException>(() => Tables.StartSession(id, null, single.Id));
+        Tables.StartSession(id, "Login");
+        Tables.Vote(id, host.ParticipantId, "?");
+        Tables.Vote(id, guest.ParticipantId, "8");
+        var split = Tables.EndSession(id);
+        Assert.True(split.CanRevote);
+        var started = 0;
+        Parallel.For(0, 8, _ =>
+        {
+            try
+            {
+                Tables.StartSession(id, null, split.Id);
+                Interlocked.Increment(ref started);
+            }
+            catch (InvalidOperationException) { }
+        });
+        Assert.Equal(1, started);
+        Assert.Equal(4, Tables.GetTable(id)!.TotalSessions);
+    }
+
+    [Fact]
     public void BurstIsBoundedPerPlayerAndRecoversAfterInterval()
     {
         var alice = app.CreateTable();

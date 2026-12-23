@@ -127,12 +127,33 @@ else
         {
             <p>No previous rounds.</p>
         }
-        @foreach (var round in table.PreviousSessions)
+        @foreach (var round in table.PreviousSessions.GroupBy(s => s.RoundNumber))
         {
-            <div class="detail" @key="round.Id">
-                <span>Round #@round.SessionNumber <small>@round.Topic</small></span>
-                <strong>Avg. @GetAverageVote(round)</strong>
-            </div>
+            <section class="history-round" @key="round.Key">
+                <h3>Round #@round.Key</h3>
+                @if (!string.IsNullOrWhiteSpace(round.First().Topic))
+                {
+                    <strong>@round.First().Topic</strong>
+                }
+                @foreach (var attempt in round)
+                {
+                    <details @key="attempt.Id">
+                        <summary>
+                            Attempt @attempt.AttemptNumber
+                            <small>@attempt.Votes.Count @(attempt.Votes.Count == 1 ? "vote" : "votes")</small>
+                            <strong>Avg. @GetAverageVote(attempt)</strong>
+                        </summary>
+                        @if (attempt.Votes.Count == 0)
+                        {
+                            <p>No votes this round.</p>
+                        }
+                        @foreach (var vote in attempt.Votes.OrderBy(v => v.ParticipantName))
+                        {
+                            <div class="history-vote"><span>@vote.ParticipantName</span><b>@CardValue(vote.Value!)</b></div>
+                        }
+                    </details>
+                }
+            </section>
         }
     </aside>
     <aside popover="auto" id="players" class="drawer" aria-label="Team">
@@ -160,7 +181,11 @@ else
                 @if (session != null)
                 {
                     <div class="cap">
-                        <b>Round @session.SessionNumber</b>
+                        <b>Round @session.RoundNumber</b>
+                        @if (session.AttemptNumber > 1)
+                        {
+                            <b>Attempt @session.AttemptNumber</b>
+                        }
                         <span>@(revealed ? "Results" : voted > 0 && voted == seated.Count ? "All votes in" : "Voting in progress")</span>
                     </div>
                     <h2 title="@session.Topic">@(string.IsNullOrWhiteSpace(session.Topic) ? "Planning poker" : session.Topic)</h2>
@@ -281,7 +306,15 @@ else
                                 }
                                 else
                                 {
-                                    @if (revealed)
+                                    @if (revealed && isModerator && session!.CanRevote)
+                                    {
+                                        var attemptId = session.Id;
+                                        <button type="button" class="revote" disabled="@isProcessingAction"
+                                                @onclick="() => Revote(attemptId)">
+                                            <Icon Name="refresh" /> Vote again
+                                        </button>
+                                    }
+                                    else if (revealed)
                                     {
                                         <h3 class="prompt">@(IsUnanimous(session!) ? "Unanimous!" : "Round complete")</h3>
                                     }

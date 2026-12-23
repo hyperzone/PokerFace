@@ -140,7 +140,7 @@ public class TableService(AppStatsService stats, TimeProvider clock) : ITableSer
         }
     }
 
-    public SessionDto StartSession(Guid tableId, string? topic)
+    public SessionDto StartSession(Guid tableId, string? topic, Guid? revoteOf = null)
     {
         if (!_tables.TryGetValue(tableId, out var table)) throw new KeyNotFoundException("Table not found");
 
@@ -152,10 +152,17 @@ public class TableService(AppStatsService stats, TimeProvider clock) : ITableSer
                 throw new InvalidOperationException("Session already active");
             }
 
+            var last = table.Sessions.LastOrDefault();
+            if (revoteOf.HasValue && (last == null || last.Id != revoteOf || !last.CanRevote))
+                throw new InvalidOperationException("Only the latest split vote can be repeated.");
+
+            // Keep the session sequence monotonic for real-time updates, even on a revote.
             var session = new Session
             {
                 Number = table.Sessions.Count + 1,
-                Topic = topic,
+                RoundNumber = revoteOf.HasValue ? last!.RoundNumber : (last?.RoundNumber ?? 0) + 1,
+                AttemptNumber = revoteOf.HasValue ? last!.AttemptNumber + 1 : 1,
+                Topic = revoteOf.HasValue ? last!.Topic : topic,
                 IsActive = true
             };
             table.Sessions.Add(session);
@@ -313,6 +320,9 @@ public class TableService(AppStatsService stats, TimeProvider clock) : ITableSer
         {
             Id = session.Id,
             SessionNumber = session.Number,
+            RoundNumber = session.RoundNumber,
+            AttemptNumber = session.AttemptNumber,
+            CanRevote = session.CanRevote,
             Topic = session.Topic,
             IsActive = session.IsActive,
             StartedAt = session.StartedAt,

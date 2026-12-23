@@ -275,6 +275,30 @@ public class FrontendTests(ComponentApi api) : IClassFixture<ComponentApi>
     }
 
     [Fact]
+    public async Task ReconnectRecoversAttemptAndPreviousVotesOnUntitledStory()
+    {
+        await using var ctx = Player();
+        var id = await Create(ctx);
+        var bob = api.Tables.JoinTable(id, new() { DisplayName = "Bob" });
+        api.Tables.StartSession(id, null);
+        api.Tables.Vote(id, Service(ctx).CurrentParticipantId!.Value, "3");
+        api.Tables.Vote(id, bob.ParticipantId, "5");
+        var first = api.Tables.EndSession(id);
+        var page = Open(ctx, id);
+        await page.WaitForElementAsync(".revote", Timeout);
+        var circuit = new PokerCircuitHandler(ctx.Services.GetRequiredService<PokerRealTimeService>());
+        await circuit.OnConnectionDownAsync(null!, CancellationToken.None);
+        api.Tables.StartSession(id, null, first.Id);
+        await circuit.OnConnectionUpAsync(null!, CancellationToken.None);
+        await page.WaitForElementAsync(".perspective-card", Timeout);
+        Assert.Contains("Attempt 2", page.Find(".cap").TextContent);
+        Assert.Contains("0 / 2 voted", page.Find(".progress").TextContent);
+        Assert.Equal(2, page.FindAll("#history .history-vote").Count);
+        Assert.Contains("Avg. 4", page.Find("#history").TextContent);
+        Assert.Empty(page.FindAll(".revote"));
+    }
+
+    [Fact]
     public async Task RejectedVoteIsReportedAndDoesNotShowSuccess()
     {
         await using var ctx = Player();

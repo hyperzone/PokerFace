@@ -25,8 +25,9 @@ public sealed class TableDemo(HttpClient http, ILoggerFactory logs) : IAsyncDisp
         }
     }
 
-    public async Task Play(int round, Guid host, CancellationToken token)
+    public async Task Play(SessionDto round, Guid host, CancellationToken token)
     {
+        var splitVote = round.RoundNumber % 2 == 1 && round.AttemptNumber == 1;
         var order = guests.ToArray();
         Random.Shared.Shuffle(order);
         for (var i = 0; i < order.Length; i++)
@@ -34,7 +35,7 @@ public sealed class TableDemo(HttpClient http, ILoggerFactory logs) : IAsyncDisp
             // Vary the pace so the demo shows both pending and submitted votes.
             await Task.Delay(i switch { 0 => 1900, 5 => 2250, 10 => 3300, _ => 1200 }, token);
             var (player, hub) = order[i];
-            await player.Vote(TableId, round % 2 == 1 ? Estimates[i] : VoteValues.Five);
+            await player.Vote(TableId, splitVote ? Estimates[i] : VoteValues.Five);
             token.ThrowIfCancellationRequested();
             if (i == 2) await hub.ThrowEmoji(order[7].Player.CurrentParticipantId!.Value, EmojiThrows.Allowed[0]);
             if (i == 6) await hub.ThrowEmoji(host, EmojiThrows.Allowed[1]);

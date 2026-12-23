@@ -19,7 +19,7 @@ public partial class Table
         (null, null) => "Start round",
         (null, _) => "New round",
         (_, null) => "Start demo",
-        _ => session.SessionNumber % 2 == 1 ? "Next round" : "Play again"
+        _ => session.RoundNumber % 2 == 1 ? "Next round" : "Play again"
     };
     private CancellationTokenSource? demoPhase;
 
@@ -288,7 +288,7 @@ public partial class Table
         {
             if (round.IsActive)
             {
-                await Demo!.Play(round.SessionNumber, me!.Id, token);
+                await Demo!.Play(round, me!.Id, token);
                 await WaitForAutoplay(token);
                 if (myVote == null && !isVoting)
                 {
@@ -299,7 +299,7 @@ public partial class Table
                 await WaitForAutoplay(token);
                 if (myVote != null && !isVoting) await EndSession();
             }
-            else if (round.SessionNumber % 2 == 1)
+            else if (round.RoundNumber % 2 == 1)
             {
                 await Task.Delay(7000, token);
                 await WaitForAutoplay(token);
@@ -384,9 +384,11 @@ public partial class Table
     private Task StartSession(string topic = "")
     {
         var title = Demo == null ? topic :
-            session?.SessionNumber % 2 == 1 ? "Export to CSV" : "Google sign-in";
+            session?.RoundNumber % 2 == 1 ? "Export to CSV" : "Google sign-in";
         return ChangeSession(() => PokerService.StartSession(TableId, title));
     }
+
+    private Task Revote(Guid sessionId) => ChangeSession(() => PokerService.Revote(TableId, sessionId));
 
     private Task EndSession() => ChangeSession(() => PokerService.EndSession(TableId));
 

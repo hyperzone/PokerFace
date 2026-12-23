@@ -34,6 +34,10 @@ public class Session
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public int Number { get; set; }
+    public int RoundNumber { get; set; }
+    public int AttemptNumber { get; set; }
+    public bool CanRevote => !IsActive && EndedAt.HasValue && Votes.Count > 1 &&
+        Votes.Any(v => v.Value != Votes[0].Value);
     public string? Topic { get; set; }
     public bool IsActive { get; set; }
     public DateTime StartedAt { get; set; } = DateTime.UtcNow;

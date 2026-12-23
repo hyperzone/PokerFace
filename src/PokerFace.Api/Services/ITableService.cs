@@ -10,7 +10,7 @@ public interface ITableService
     bool ValidateParticipant(Guid tableId, string token, out Guid participantId);
     bool ValidateModerator(Guid tableId, string token);
 
-    SessionDto StartSession(Guid tableId, string? topic);
+    SessionDto StartSession(Guid tableId, string? topic, Guid? revoteOf = null);
     void Vote(Guid tableId, Guid participantId, string value);
     SessionDto EndSession(Guid tableId);
     void UpdateParticipant(Guid tableId, Guid participantId, string displayName);

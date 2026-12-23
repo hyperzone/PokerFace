@@ -165,10 +165,10 @@ async function checkTable(browser, errors, api, url) {
         return player;
     }
     const players = [];
-    async function voteAll() {
-        for (const { token } of players) {
+    async function voteAll(estimates = ['5']) {
+        for (const [index, { token }] of players.entries()) {
             const vote = await page.request.post(endpoint + '/sessions/current/votes', {
-                headers: { 'X-Participant-Token': token }, data: { value: '5' }
+                headers: { 'X-Participant-Token': token }, data: { value: estimates[index % estimates.length] }
             });
             assert.ok(vote.ok());
         }
@@ -191,6 +191,7 @@ async function checkTable(browser, errors, api, url) {
     await page.getByText('Reveal cards').click();
     await page.locator('.tiny.shown').nth(3).waitFor();
     await checkSeats(page);
+    assert.equal(await page.locator('.revote').count(), 0);
     await preview(page, 'four-results');
     for (const width of [320, 390, 768, 820, 1440]) {
         await page.setViewportSize({ width, height: 800 });
@@ -214,7 +215,7 @@ async function checkTable(browser, errors, api, url) {
     const before = await names();
     assert.equal(new Set(before).size, 12);
     assert.deepEqual(original.filter(name => before.includes(name)), original);
-    await voteAll();
+    await voteAll(['5', '3', '5', '8', '5']);
     await page.locator('.tiny.closed').nth(10).waitFor();
     await preview(page, 'table');
     await checkLayout(page, 1280, 640);
@@ -240,6 +241,7 @@ async function checkTable(browser, errors, api, url) {
     assert.ok(Math.abs(reveal.y - next.y) < 2, 'Moderator action moved during reveal');
     assert.equal(await page.locator('.choice[inert]').count(), 1);
     assert.equal((await page.locator('.choice').boundingBox()).height, 0);
+    await page.getByRole('button', { name: 'Vote again' }).waitFor();
     await preview(page, 'results');
     assert.equal(await page.locator('.me .shown').innerText(), '5');
     assert.equal(await title.count(), 0);
@@ -275,6 +277,7 @@ async function playDemo(browser, url, errors) {
     assert.equal(await page.locator('.tiny.shown').count(), 0);
     await page.locator('.tiny.shown').nth(11).waitFor();
     assert.equal(await page.locator('.me .shown').innerText(), '8');
+    await page.getByRole('button', { name: 'Vote again' }).waitFor();
     await preview(page, 'demo-results');
     await page.getByRole('heading', { name: 'Export to CSV' }).waitFor();
     await page.locator('.tiny.shown').nth(11).waitFor({ timeout: 32000 });
@@ -438,16 +441,50 @@ async function playGame(t, launch, scenario = 'game') {
     await new Promise(resolve => setTimeout(resolve, 200));
     await burst(alice, 1);
     await bob.waitForFunction(count => window.throwsSeen > count, prior);
-    for (const page of [alice, bob]) await page.locator('.perspective-card').nth(3).click();
+    await alice.getByRole('button', { name: 'Vote 3', exact: true }).click();
+    await bob.getByRole('button', { name: 'Vote 5', exact: true }).click();
     await alice.locator('.tiny.closed').nth(1).waitFor();
     await alice.locator('button:has-text("Reveal cards")').click();
     for (const page of [alice, bob]) await page.getByText('Vote Distribution').waitFor();
+    assert.equal(await bob.locator('.revote').count(), 0);
+    await alice.getByRole('button', { name: 'Vote again' }).click();
+    for (const page of [alice, bob]) {
+        await page.locator('.perspective-card').first().waitFor();
+        await page.locator('.cap').getByText('Attempt 2').waitFor();
+        assert.equal(await page.locator('.cap b').first().textContent(), 'Round 1');
+        assert.equal(await page.locator('.story h2').innerText(), 'Export CSV');
+        assert.equal(await page.locator('.tiny.pending').count(), 2);
+        assert.equal(await page.locator('.deck [aria-pressed=true]').count(), 0);
+        assert.equal(await page.locator('#history details').count(), 1);
+    }
+    await alice.setViewportSize({ width: 1440, height: 810 });
+    await preview(alice, 'revote');
+    await alice.setViewportSize({ width: 320, height: 700 });
+    await preview(alice, 'revote-mobile');
+    await alice.setViewportSize({ width: 1440, height: 810 });
+    for (const page of [alice, bob]) await page.getByRole('button', { name: 'Vote 8', exact: true }).click();
+    await alice.locator('.tiny.closed').nth(1).waitFor();
+    await alice.getByText('Reveal cards').click();
+    for (const page of [alice, bob]) {
+        await page.getByText('Unanimous!').waitFor();
+        assert.equal(await page.locator('.revote').count(), 0);
+        assert.equal(await page.locator('.history-round').count(), 1);
+        assert.equal(await page.locator('#history details').count(), 2);
+    }
+    await bob.setViewportSize({ width: 1440, height: 810 });
     await bob.getByRole('button', { name: 'History' }).click();
     await bob.locator('#history').getByText('Export CSV').waitFor();
+    const attempts = bob.locator('#history summary');
+    assert.deepEqual(await attempts.locator('strong').allTextContents(), ['Avg. 8', 'Avg. 4']);
+    await attempts.last().click();
+    assert.deepEqual(await bob.locator('#history details[open] .history-vote b').allTextContents(), ['3', '5']);
+    await preview(bob, 'history');
     await bob.keyboard.press('Escape');
     await alice.close();
     await bob.locator('button:has-text("New round")').click();
     await bob.locator('.perspective-card').first().waitFor();
+    assert.equal(await bob.locator('.cap b').innerText(), 'ROUND 2');
+    assert.equal(await bob.locator('#history details').count(), 2);
     assert.deepEqual(errors, []);
 }
 
